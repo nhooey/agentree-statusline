@@ -34,8 +34,8 @@ import type { Dict } from '../src/py.ts'
 import { CONFIG } from './config.ts'
 import { log } from './log.ts'
 import {
-  AGENT_META_NAME, AGENT_NAME, agentWalk, fileSize, listDir, placesOf,
-  readRange, readText, RM_AT_ONCE, runVia, steps, timed,
+  AGENT_META_NAME, agentEntryOf, agentWalk, fileSize, listDir, listOrNull,
+  placesOf, readRange, readText, RM_AT_ONCE, runVia, steps, timed,
 } from './engine.ts'
 import type { Listed, Places } from './engine.ts'
 
@@ -60,12 +60,14 @@ type AgentFile = {
 }
 
 /** An agent's transcript folded: its size and mtime it was read at, the
- * fold, its reading, the sequence number of the last save of it
- * (agent_fold.ts), which the next save goes after, and when that save
- * was, a live agent's at most once per CONFIG.foldSaveMs. */
+ * fold, its reading, the check digest of the bytes before the fold's
+ * offset (tailDigest), which a read on from it checks the file still
+ * holds, the sequence number of the last save of it (agent_fold.ts),
+ * which the next save goes after, and when that save was, a live agent's
+ * at most once per CONFIG.foldSaveMs. */
 type AgentKept = {
-  stamp: string; fold: AgentFold; reading: AgentReading; seq: number;
-  savedAt: number
+  stamp: string; fold: AgentFold; reading: AgentReading; tail: string;
+  seq: number; savedAt: number
 }
 
 /** An agent transcript's last reply (lastReply), read at its `size`: a
@@ -74,13 +76,19 @@ type AgentKept = {
 type Reply = { size: number; reply: string }
 
 /** An agent's meta file, at `stamp`, its size and mtime as listed: listed
- * and not read since, or read, to what its JSON parsed to, null for JSON
- * that would not parse.  Claude Code writes the agent's task there at its
+ * and not read since, with `last`, what it parsed to at the stamp before,
+ * null for none; or read, to what its JSON parsed to, null for JSON that
+ * would not parse.  Claude Code writes the agent's task there at its
  * start, and its end; a listing at another stamp makes it listed again, so
  * one read half written is read again once it changes. */
 type Meta =
-  | { state: 'listed'; stamp: string }
+  | { state: 'listed'; stamp: string; last: unknown }
   | { state: 'read'; stamp: string; json: unknown }
+
+/** What `m` parsed to when last read: null for none. */
+function lastJson(m: Meta | null): unknown {
+  return m === null ? null : m.state === 'read' ? m.json : m.last
+}
 
 const agentFilesKept = new Map<string, AgentFile>()
 
@@ -96,18 +104,24 @@ function metaPathOf(path: string): string {
 
 /** The records under `dir` as a listing of it found the agents'
  * transcripts, `files`, and meta files, `metas`: the listing of every
- * folder under `dir` where `deep`, else of `dir` alone.  Each file listed
- * has its record; a part read from a file not listed, or from a meta file
- * at another stamp, goes; a record of no file listed goes. */
+ * folder under `dir` where `deep`, else of `dir` alone, but for the
+ * folders of `unlisted`, which would not list.  Each file listed has its
+ * record; a part read from a file not listed, or from a meta file at
+ * another stamp, goes; a record of no file listed goes.  A record under
+ * a folder of `unlisted` stays as it is: a listing that failed says
+ * nothing of what the folder holds, and a record let go is read again
+ * from its start. */
 function settle(dir: string, deep: boolean, files: readonly Listed[],
-  metas: readonly Listed[]): void {
+  metas: readonly Listed[], unlisted: readonly string[]): void {
+  if (unlisted.includes(dir)) return
   const listed = new Set(files.map((f) => f.path))
   const metaStamps = new Map(metas.map((m) =>
     [m.path.slice(0, -'.meta.json'.length) + '.jsonl', stampOf(m)]))
   const under = dir + '/'
   for (const [path, rec] of agentFilesKept) {
     if (!path.startsWith(under) ||
-      (!deep && path.indexOf('/', under.length) >= 0)) continue
+      (!deep && path.indexOf('/', under.length) >= 0) ||
+      unlisted.some((d) => path.startsWith(d + '/'))) continue
     const stamp = metaStamps.get(path)
     if (!listed.has(path) && stamp === undefined) {
       agentFilesKept.delete(path)
@@ -118,14 +132,39 @@ function settle(dir: string, deep: boolean, files: readonly Listed[],
       rec.reply = null
     }
     if (stamp === undefined) rec.meta = null
-    else if (rec.meta?.stamp !== stamp) rec.meta = { state: 'listed', stamp }
+    else if (rec.meta?.stamp !== stamp) {
+      rec.meta = { state: 'listed', stamp, last: lastJson(rec.meta) }
+    }
   }
   for (const path of new Set([...listed, ...metaStamps.keys()])) {
     if (agentFilesKept.has(path)) continue
     const stamp = metaStamps.get(path)
     agentFilesKept.set(path, { transcript: null, reply: null,
-      meta: stamp === undefined ? null : { state: 'listed', stamp } })
+      meta: stamp === undefined ? null
+        : { state: 'listed', stamp, last: null } })
   }
+}
+
+/** The folders of `failed`, which would not list, that hold a record and
+ * are there: a folder that is not there holds no files, and one that
+ * holds no record has none to keep. */
+async function unlistedOf($: $, failed: readonly string[]):
+  Promise<string[]> {
+  const out: string[] = []
+  for (const d of failed) {
+    const under = d + '/'
+    if (![...agentFilesKept.keys()].some((p) => p.startsWith(under))) {
+      continue
+    }
+    let there = true
+    try {
+      there = await $.fs.exists(d)
+    } catch {
+      // Taken to be there: a record kept is read on, one let go read again.
+    }
+    if (there) out.push(d)
+  }
+  return out
 }
 
 /** What agent transcript `path`'s meta file parsed to, read once at each
@@ -408,8 +447,8 @@ export async function agentFiles($: $, transcript: string):
   const metas: Listed[] = []
   const d = _agentDir(transcript)
   if (!d) return out
-  await agentWalk($, d, out, metas)
-  settle(d, true, out, metas)
+  const failed = await agentWalk($, d, out, metas)
+  settle(d, true, out, metas, await unlistedOf($, failed))
   return out.sort((a, b) => cmpStr(a.path, b.path))
 }
 
@@ -423,14 +462,16 @@ export async function folderAgents($: $, transcript: string):
   if (!dir) return []
   const files: Listed[] = []
   const metas: Listed[] = []
-  for (const e of await listDir($, dir)) {
-    if (e.kind !== 'file') continue
+  const entries = await listOrNull($, dir)
+  for (const e of entries ?? []) {
+    const kind = agentEntryOf(e)
     const f = { path: joinPath(dir, e.name), size: e.size,
       mtimeMs: e.mtimeMs }
-    if (AGENT_NAME.test(e.name)) files.push(f)
-    else if (AGENT_META_NAME.test(e.name)) metas.push(f)
+    if (kind === 'transcript') files.push(f)
+    else if (kind === 'meta') metas.push(f)
   }
-  settle(dir, false, files, metas)
+  settle(dir, false, files, metas,
+    entries ? [] : await unlistedOf($, [dir]))
   const out: AgentLike[] = []
   for (const m of metas) {
     const id = AGENT_META_NAME.exec(m.path.slice(dir.length + 1))![1]
@@ -482,8 +523,9 @@ export async function folderReplies($: $, transcript: string,
  * stopped: in this load, or saved by an earlier one (savedFold), so a
  * reload reads none of it again.  An agent's file is only ever appended
  * to, and reading each whole, 2.7 GB over one session's 231 agents, leaves
- * the plugin dead in that session.  A file that shrank was
- * rewritten, and is read from its start. */
+ * the plugin dead in that session.  A file that shrank, or no longer holds
+ * the bytes before where its fold stopped, was rewritten, and is read from
+ * its start. */
 export async function agentReadings($: $, transcript: string):
   Promise<[string, AgentReading][]> {
   const files = await agentFiles($, transcript)
@@ -503,28 +545,23 @@ export async function agentReadings($: $, transcript: string):
     let [fold, seq] = kept ? [kept.fold, kept.seq]
       : await savedFold($, dir, f.path, f.size)
     let savedAt = kept?.savedAt ?? -Infinity
-    if (fold.pos > f.size) fold = newAgentFold()
-    const from = fold.pos
+    // savedFold's fold is checked; one kept is checked as it is read on.
+    let check = kept?.tail ?? null
+    if (fold.pos > f.size) [fold, check] = [newAgentFold(), null]
+    const [start, from] = [fold, fold.pos]
     let tail: string
     try {
-      await foldAgentPieces($, f.path, fold, f.size)
-      // From the check bytes before the fold on, so the digest a save
-      // takes is in hand.
-      const lo = Math.max(0, fold.pos - AGENT_CHECK_BYTES)
-      const data = await readRange($, f.path, lo, f.size)
-      foldAgentBytes(fold, data.subarray(fold.pos - lo))
-      tail = tailDigest(data.subarray(
-        Math.max(0, fold.pos - AGENT_CHECK_BYTES) - lo, fold.pos - lo))
+      [fold, tail] = await readOn($, f.path, fold, f.size, check)
     } catch {
       rec.transcript = null
       return
     }
-    if (fold.pos > from) {
+    if (fold !== start || fold.pos > from) {
       [seq, savedAt] = await saveFold($, dir, f.path, fold, seq, tail,
         savedAt)
     }
     rec.transcript = { stamp: stampOf(f), fold,
-      reading: agentReadingOf(fold), seq, savedAt }
+      reading: agentReadingOf(fold), tail, seq, savedAt }
   })
   const out: [string, AgentReading][] = []
   for (const f of files) {
@@ -566,6 +603,33 @@ async function foldAgentPieces($: $, path: string, fold: AgentFold,
     // One line longer than a piece: the piece grows to hold it.
     want = fold.pos === was ? want * 2 : FOLD_PIECE
   }
+}
+
+/** Agent file `path`, `size` long, folded into `fold` to its last whole
+ * line, and the check digest there.  `check` is the digest the bytes
+ * before `fold`'s offset had when it was folded to there, null where that
+ * is known to hold: where the file no longer holds them, it was replaced
+ * and is folded again from its start.  The check reads with the bytes
+ * past the fold, not on its own, where those are one piece. */
+async function readOn($: $, path: string, fold: AgentFold, size: number,
+  check: string | null): Promise<[AgentFold, string]> {
+  if (check !== null && size - fold.pos > FOLD_PIECE) {
+    if (await agentTail($, path, fold.pos, size) !== check) {
+      fold = newAgentFold()
+    }
+    check = null
+  }
+  await foldAgentPieces($, path, fold, size)
+  // From the check bytes before the fold on, so the digest a save takes
+  // is in hand.
+  const lo = Math.max(0, fold.pos - AGENT_CHECK_BYTES)
+  const data = await readRange($, path, lo, size)
+  if (check !== null && tailDigest(data.subarray(0, fold.pos - lo)) !== check) {
+    return readOn($, path, newAgentFold(), size, null)
+  }
+  foldAgentBytes(fold, data.subarray(fold.pos - lo))
+  return [fold, tailDigest(data.subarray(
+    Math.max(0, fold.pos - AGENT_CHECK_BYTES) - lo, fold.pos - lo))]
 }
 
 /** The check digest of agent file `path`, `size` long, at `pos`. */
@@ -638,10 +702,11 @@ export async function sidecarOf($: $, path: string): Promise<Dict | null> {
   return isDict(json) ? json : null
 }
 
-/** agentLabel's reading of a file's sidecar, as agentReadings read it. */
+/** agentLabel's reading of a file's sidecar, as agentReadings read it,
+ * or, listed at a stamp not read yet, as it was last read. */
 export function labelOf(path: string): [string, string] {
-  const m = agentFilesKept.get(path)?.meta
-  return agentLabelOfMeta(path, m?.state === 'read' ? m.json : null)
+  const m = agentFilesKept.get(path)?.meta ?? null
+  return agentLabelOfMeta(path, lastJson(m))
 }
 
 /** The offsets the last Stop hook published for this transcript (the
