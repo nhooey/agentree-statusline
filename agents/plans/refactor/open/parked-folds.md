@@ -13,16 +13,16 @@ cost: 1M tokens, $1, 0.1% of the weekly limit
 Changes behaviour: the disagreement left is a bug, and this node fixes
 it.
 
-Once SM1 names the predicates, each must agree with the phase the row is
-drawn in:
+SM1's `lifecycle` (`agent_lifecycle.ts`) gives the agent row its `live`
+and `ended`; every other reader must agree with them:
 
-- **`foldKept`** already agrees: `pruneFolds` keeps the fold of every
+- **The fold kept** already agrees: `pruneFolds` keeps the fold of every
   agent the tree draws (`drawnAgents`, over the placement `forestOf`
-  shares with the drawing), so a parked agent's ⊞ stays folded.
-  `band_tree.test.ts` covers it.
-- **`clockRuns` in a group row**, today `running || waiting`
-  (`band_tree.ts:751`): becomes the agent row's own, `running || parked`
-  (`claude_subagent_render.ts:699`), so `… N more` and `done` sum the
+  shares with the drawing, through `lifecycleOf`), so a parked agent's ⊞
+  stays folded. `band_tree.test.ts` covers it.
+- **The clock in a group row**, today `running || waiting`
+  (`band_tree.ts:751`): becomes the agent row's own, `lifecycle`'s
+  `live` (`agent_row.ts`, `agentCells`), so `… N more` and `done` sum the
   same ⌛ their rows show.
 
 ## Checks
