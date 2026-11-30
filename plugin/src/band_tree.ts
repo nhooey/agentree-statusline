@@ -52,7 +52,6 @@ import type { Settings } from "./formatting.ts";
 import { paint, pressed, span, width } from "./spans.ts";
 import type { Press, Span } from "./spans.ts";
 import { isDict } from "./py.ts";
-import type { Dict } from "./py.ts";
 import {
   BG_COMMAND_MAX, BG_LABEL_MAX, BG_NEWLINE, squash,
 } from "./claude_records.ts";
@@ -60,10 +59,11 @@ import type { BgTask } from "./claude_records.ts";
 import { folderChip, shortCommand } from "./shell_words.ts";
 import type { Limits } from "./claude_sources.ts";
 import {
-  A_STATE_W, agentCells, agentLabel, inheritedEtas, parked,
-  runningParents,
+  A_STATE_W, agentCells, agentLabel, inheritedEtas, runningParents,
 } from "./agent_row.ts";
 import type { Eta } from "./agent_row.ts";
+import { lifecycle, parseStatus } from "./agent_lifecycle.ts";
+import type { Lifecycle } from "./agent_lifecycle.ts";
 import {
   CELLS, renderBackground, renderInbox, sessionNamePieces, workspacePieces,
 } from "./cells.ts";
@@ -581,15 +581,12 @@ function linked(pieces: readonly Piece[], repo: string | null,
   });
 }
 
-/** Whether a task has ended at `now`: failed, killed, or completed and
- * waiting on nothing (parked says what a completed agent can still wait
- * on).  A waiting one has not: it is paused. */
-function ended(t: Dict, u: Dict, busy: ReadonlySet<string>,
-  now: number): boolean {
-  const s = String(t.status ?? "");
-  if (s === "failed" || s === "killed") return true;
-  return s === "completed" && !parked(s, u.eta, now, busy.has(String(t.id)),
-    u.background);
+/** The lifecycle of `t` at `now`, with an agent under it at work where
+ * `busy` has it. */
+function lifecycleOf(t: TreeTask, busy: ReadonlySet<string>,
+  now: number): Lifecycle {
+  return lifecycle(parseStatus(t.task.status), t.usage,
+    busy.has(String(t.task.id)), now);
 }
 
 /** The subagents as forestOf places them. */
@@ -622,23 +619,15 @@ function forestOf(a: TreeAgents): Forest {
   for (const ids of kidsOf.values()) {
     ids.sort((x, y) => start(x) - start(y) || (x < y ? -1 : x > y ? 1 : 0));
   }
-  const isEnded = (id: string): boolean => {
-    const t = byId.get(id)!;
-    return ended(t.task, t.usage, busy, a.now);
-  };
   const linger = a.linger ?? 0;
-  // When an agent ended: its last record.
-  const endOf = (id: string): number | null => {
-    const u = byId.get(id)!.usage;
-    return (u.last_seen ?? u.last_epoch) as number | null;
-  };
   // Drawn as a live one is: at work, ended under `linger` seconds ago, or
   // over a live agent.
   const liveMemo = new Map<string, boolean>();
   const live = (id: string): boolean => {
     if (!liveMemo.has(id)) {
       liveMemo.set(id, false);
-      liveMemo.set(id, !isEnded(id) || lingers(endOf(id), a.now, linger) ||
+      const lc = lifecycleOf(byId.get(id)!, busy, a.now);
+      liveMemo.set(id, !lc.ended || lingers(lc.end, a.now, linger) ||
         (kidsOf.get(id) ?? []).some((k) => live(k)));
     }
     return liveMemo.get(id)!;
@@ -732,9 +721,8 @@ export function stampedSplit(a: TreeAgents):
   { readonly stamp: ReadonlySet<string>; readonly owe: readonly string[] } {
   const busy = runningParents(preparedOf(a.tasks));
   const owed = new Set(a.owed ?? []);
-  const ran = (t: TreeTask): boolean => {
+  const ran = (t: TreeTask, end: number | null): boolean => {
     if (owed.has(String(t.task.id))) return true;
-    const end = t.usage.last_seen ?? t.usage.last_epoch;
     const begun = typeof t.task.startTime === "number";
     if (a.turnStart === null || (!begun && typeof end !== "number")) {
       return true;
@@ -744,9 +732,11 @@ export function stampedSplit(a: TreeAgents):
   };
   const stamp = new Set<string>();
   const owe: string[] = [];
-  for (const t of a.tasks.filter(ran)) {
+  for (const t of a.tasks) {
+    const lc = lifecycleOf(t, busy, a.now);
+    if (!ran(t, lc.end)) continue;
     const id = String(t.task.id);
-    if (ended(t.task, t.usage, busy, a.now)) stamp.add(id);
+    if (lc.ended) stamp.add(id);
     else owe.push(id);
   }
   return { stamp, owe };

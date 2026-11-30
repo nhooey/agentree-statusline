@@ -291,14 +291,15 @@ export type EtaReading = null | readonly [] | readonly [number, number];
 /** (share done, seconds left) off the latest ETA and the elapsed time;
  * `eta` is (epoch, seconds left), or null for no transcript.  `startMs`
  * is whatever the task record held, read as toFloat reads it: what it
- * cannot read is no start. */
+ * cannot read is no start.  A thread that `stopped` (agent_lifecycle.ts)
+ * is read at its `end`. */
 export function etaReading(eta: readonly number[] | null | undefined,
-  startMs: unknown, now: number, status = "running",
+  startMs: unknown, now: number, stopped = false,
   end: number | null = null): EtaReading {
   if (eta === null || eta === undefined) return null;
   if (!eta.length) return [];
   let t = now;
-  if (end !== null && (status === "killed" || status === "failed")) {
+  if (end !== null && stopped) {
     t = Math.min(t, end);
   }
   const ms = toFloat(startMs);
@@ -354,14 +355,14 @@ export function etaLeftFig(st: Settings, left: number, digits = 3): string {
 
 /** eta, ⛳: the time left on `reported`, an (epoch, seconds left) report,
  * [] for none yet or null for no transcript, at `now` (the clock where it
- * is null); see etaReading for `startMs`, when the work began, `status`
+ * is null); see etaReading for `startMs`, when the work began, `stopped`
  * and `end`.  Late, an amber "+", or a red one when `signedOff`; blank
  * with no live estimate; ∞ for an ∞ report. */
 function eta(st: Settings, reported: readonly number[] | null,
-  startMs: unknown, now: number | null, status = "running",
+  startMs: unknown, now: number | null, stopped = false,
   end: number | null = null, signedOff = false): Span[] {
   const got = etaReading(reported, startMs,
-    now === null ? Date.now() / 1000 : now, status, end);
+    now === null ? Date.now() / 1000 : now, stopped, end);
   if (got === null || !got.length) return [];
   const left = got[1];
   if (left < 0) {

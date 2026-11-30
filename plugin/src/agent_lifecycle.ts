@@ -1,0 +1,147 @@
+// A subagent's lifecycle: its status as the band's document carries it
+// (subagent_tasks.ts's taskStatus, off `$.agent.list()`), and what the
+// row and the tree read off it: the phase and mode marks, whether its
+// clock runs, whether it has ended, and when it last wrote.
+//
+//   status     phase  mode                          live  ended
+//   running    🟢     🚦 🔧 🤖, or none with no ETA  yes   no
+//   pending    🟡     🥚                            no    no
+//   waiting    🟡     💤 💻 📡, else 📋             yes   no
+//   completed  🟡     💥, else 💤 💻 📡, else ⛳    yes   no    parked
+//              ⚫     💥, else ✅                   no    yes   not parked
+//   failed     ⚫     💥, else ❌                   no    yes
+//   killed     ⚫     🛑                            no    yes
+//   unknown    its first two characters, amber      no    no
+//
+// A completed agent is parked while an agent under it is at work, a
+// background task it started is open, or its ETA has time left.  A
+// pending one is queued: neither live, since its clock has not started,
+// nor ended.
+//
+// A usage here is any value, read through pyGet: an own key's value, null
+// included, else the default.
+import {
+  E_MODE_AGENTS, E_MODE_API_ERROR, E_MODE_DONE, E_MODE_ETA, E_MODE_FAILED,
+  E_MODE_HELD, E_MODE_KILLED, E_MODE_MONITOR, E_MODE_QUEUED, E_MODE_SHELL,
+  E_PHASE_END, E_PHASE_PAUSE, E_PHASE_RUN, E_TOOL, E_WAIT, E_WORK,
+} from "./spec.ts";
+import { pyGet, pyTruthy } from "./py.ts";
+import { charSlice, valueText } from "./exact.ts";
+import { WAITING_TOOLS } from "./claude_records.ts";
+
+/** The statuses the renderer knows: `$.agent.list()`'s AgentStatus, an
+ * idle teammate read as completed (taskStatus). */
+export const TASK_STATUSES = ["pending", "running", "waiting", "completed",
+  "failed", "killed"] as const;
+export type KnownStatus = (typeof TASK_STATUSES)[number];
+
+/** A task's status: one the renderer knows, or any other value as its
+ * text, "" for a missing or false one. */
+export type TaskStatus =
+  | { readonly kind: KnownStatus }
+  | { readonly kind: "unknown"; readonly text: string };
+
+/** The status a task's `status` field holds. */
+export function parseStatus(v: unknown): TaskStatus {
+  const known = TASK_STATUSES.find((k) => k === v);
+  if (known !== undefined) return { kind: known };
+  return { kind: "unknown", text: pyTruthy(v) ? valueText(v) : "" };
+}
+
+/** Whether it keeps the agent that started it waiting: running, or queued
+ * to run (runningParents). */
+export function holdsParent(s: TaskStatus): boolean {
+  return s.kind === "running" || s.kind === "pending";
+}
+
+/** Whether it stopped short: failed or killed.  Its background tasks, its
+ * inbox and its ETA stop with it, and its ⛳ is read at its end. */
+export function stopped(s: TaskStatus): boolean {
+  return s.kind === "failed" || s.kind === "killed";
+}
+
+/** What the row and the tree read of an agent at a moment: the phase and
+ * mode marks (the header's table), whether its clock runs on to now
+ * (live), whether it has ended, and its last record, `last_seen` else
+ * `last_epoch`: the end of one that has ended, the start of a pause. */
+export type Lifecycle = {
+  readonly phase: string;
+  readonly mode: string;
+  readonly live: boolean;
+  readonly ended: boolean;
+  readonly end: number | null;
+};
+
+/** The lifecycle of an agent of status `s` with `usage` at `now`, with an
+ * agent under it at work where `waitingOn`. */
+export function lifecycle(s: TaskStatus, usage: unknown, waitingOn: boolean,
+  now: number): Lifecycle {
+  const end = (pyGet(usage, "last_seen") ?? pyGet(usage, "last_epoch")) as
+    number | null;
+  const at = (phase: string, mode: string, live: boolean,
+    ended: boolean): Lifecycle => ({ phase, mode, live, ended, end });
+  // Claude Code calls an agent whose last request failed for good
+  // completed; the mark says why it stopped.
+  const apiError = pyTruthy(pyGet(usage, "api_error", false));
+  switch (s.kind) {
+    case "running":
+      return at(E_PHASE_RUN, runMode(usage), true, false);
+    case "pending":
+      return at(E_PHASE_PAUSE, E_MODE_QUEUED, false, false);
+    case "waiting":
+      return at(E_PHASE_PAUSE, parkMode(usage, waitingOn, E_MODE_HELD), true,
+        false);
+    case "completed": {
+      const parked = etaLeft(pyGet(usage, "eta"), now) || waitingOn ||
+        pyTruthy(pyGet(usage, "background", []));
+      const mode = apiError ? E_MODE_API_ERROR
+        : parked ? parkMode(usage, waitingOn, E_MODE_ETA) : E_MODE_DONE;
+      return at(parked ? E_PHASE_PAUSE : E_PHASE_END, mode, parked, !parked);
+    }
+    case "failed":
+      return at(E_PHASE_END, apiError ? E_MODE_API_ERROR : E_MODE_FAILED,
+        false, true);
+    case "killed":
+      return at(E_PHASE_END, E_MODE_KILLED, false, true);
+    case "unknown":
+      return at(charSlice(s.text, null, 2), "", false, false);
+  }
+  const unreachable: never = s;
+  return unreachable;
+}
+
+/** A list field of `usage`, empty for missing or false. */
+function usageList(usage: unknown, k: string): readonly any[] {
+  const v = pyGet(usage, k, []);
+  return pyTruthy(v) ? (v as readonly any[]) : [];
+}
+
+/** A running agent's mode: on a call that waits, on another tool, else
+ * answering; none with no ETA, whose transcript is not read. */
+function runMode(usage: unknown): string {
+  if (pyGet(usage, "eta") === null) return "";
+  const names = usageList(usage, "pending").map((p) => p[1]);
+  return names.some((n) => WAITING_TOOLS.has(n)) ? E_WAIT
+    : names.length ? E_TOOL : E_WORK;
+}
+
+/** A parked agent's mode: on its agents, else its shell, else its
+ * Monitor, else `otherwise`. */
+function parkMode(usage: unknown, waitingOn: boolean,
+  otherwise: string): string {
+  if (waitingOn) return E_MODE_AGENTS;
+  const kinds = usageList(usage, "background").map((b) => b[1]);
+  return kinds.includes("bash") ? E_MODE_SHELL
+    : kinds.includes("monitor") ? E_MODE_MONITOR : otherwise;
+}
+
+/** Whether `eta`, a report as (epoch, seconds left), has time left at
+ * `now`: some was left at the report, and its epoch plus that is later
+ * than `now`.  A report of 0s is the skill's sign-off, and liveEta reads a
+ * SubagentHandback call as one: an agent that has handed back, and has not
+ * been resumed since, has finished. */
+function etaLeft(eta: unknown, now: number): boolean {
+  if (!Array.isArray(eta) || eta.length < 2) return false;
+  const at = Number(eta[0]), left = Number(eta[1]);
+  return left > 0 && at + left > now;
+}

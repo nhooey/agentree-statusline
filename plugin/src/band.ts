@@ -253,7 +253,7 @@ function threadEta(st: Settings, tr: Transcript, now: number): Span[] {
     shown.length > 0 && etaFinish(shown)! <= etaFinish(tr.eta)! + 1e-6;
   if (signedOff && tr.idle_at) return [];
   return CELLS.eta(st, shown, tr.turn_s ? tr.turn_s * 1000 : null, now,
-    "running", null, signedOff);
+    false, null, signedOff);
 }
 
 /** 🎤's ⛳: the turn's own last report alone, and nothing before the turn
@@ -262,7 +262,7 @@ function turnEta(st: Settings, tr: Transcript, now: number): Span[] {
   if (!tr.start_s || !tr.eta.length) return [];
   if (tr.eta[1] === 0 && tr.idle_at) return [];
   return CELLS.eta(st, tr.eta, tr.turn_s ? tr.turn_s * 1000 : null,
-    etaNow(tr, now), "running", null, tr.eta[1] === 0);
+    etaNow(tr, now), false, null, tr.eta[1] === 0);
 }
 
 /** The time a ⛳ is counted to: `now` while the thread answers, and the
