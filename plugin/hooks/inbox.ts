@@ -140,8 +140,6 @@ async function readsOn($: $, r: FileRecord, f: Listed): Promise<boolean> {
       return true
     case 'unchecked':
       return await tailAt($, f.path, r.entry.pos, f.size) === r.entry.tail
-    default:
-      return r satisfies never
   }
 }
 
