@@ -69,6 +69,7 @@ import {
   drawEnd, drawNext, drawStart, ioSinceLast, ioText, noteDrawing,
 } from './profile.ts'
 import { agentsChanged, agentsNow, senderOf } from './senders.ts'
+import { forgetAgentFiles } from './transcripts.ts'
 import {
   defaultsError, options, optionsFor, readConfig,
 } from './configuration.ts'
@@ -524,6 +525,7 @@ async function start($: $, by: string): Promise<void> {
  * mode and the effort its requests asked for. */
 function forgetSession(): void {
   forgetPlaces()
+  forgetAgentFiles()
   st = null
   stKey = ''
   readAt = 0

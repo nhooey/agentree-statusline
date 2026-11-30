@@ -1949,19 +1949,23 @@ const DECODE_FATAL_BOM = { decode: (b: Uint8Array) => utf8(b, true, true) };
  * its description, else its agentType, else "". */
 export function agentLabelOf(path: string, meta: Uint8Array | null):
   [string, string] {
-  const aid = agentLabelId(path);
-  let name = "";
-  if (meta === null) return [aid, name];
-  try {
-    const d: unknown = JSON.parse(DECODE_FATAL_BOM.decode(meta));
-    if (isDict(d)) {
-      name = printableText(pyOr(pyOr(pyGet(d, "description"),
-        pyGet(d, "agentType")), ""));
+  let d: unknown = null;
+  if (meta !== null) {
+    try {
+      d = JSON.parse(DECODE_FATAL_BOM.decode(meta));
+    } catch {
+      // A sidecar that will not parse: the id alone.
     }
-  } catch {
-    // A sidecar that will not parse: the id alone.
   }
-  return [aid, name];
+  return agentLabelOfMeta(path, d);
+}
+
+/** agentLabelOf's label from what the sidecar parsed to, `d`, null for
+ * none or one that would not parse. */
+export function agentLabelOfMeta(path: string, d: unknown): [string, string] {
+  const aid = agentLabelId(path);
+  return [aid, isDict(d) ? printableText(pyOr(pyOr(pyGet(d, "description"),
+    pyGet(d, "agentType")), "")) : ""];
 }
 
 /** A label read with no sidecar: the id alone.  turnsOf's default, since
