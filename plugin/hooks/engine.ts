@@ -294,30 +294,57 @@ export const AGENT_META_NAME = /^agent-(.+)\.meta\.json$/
 
 export type Listed = { path: string; size: number; mtimeMs: number }
 
-/** `$.fs.list`, or nothing where the directory will not list. */
-export async function listDir($: $, dir: string) {
+/** `$.fs.list`, or null where the directory will not list: one not there,
+ * or one a listing of failed. */
+export async function listOrNull($: $, dir: string) {
   try {
     return await listVia($, dir)
   } catch {
-    return []
+    return null
   }
+}
+
+/** `$.fs.list`, or nothing where the directory will not list. */
+export async function listDir($: $, dir: string) {
+  return (await listOrNull($, dir)) ?? []
+}
+
+/** What an entry of a session's `subagents/` folder is to the agents:
+ * an agent's transcript, `agent-<id>.jsonl`, of any kind but a directory;
+ * its meta file, `agent-<id>.meta.json`, a regular file; else nothing.
+ * agentWalk and folderAgents both read a listing so. */
+export function agentEntryOf(e: { name: string; kind: string }):
+  'transcript' | 'meta' | null {
+  if (e.kind === 'dir') return null
+  if (AGENT_NAME.test(e.name)) return 'transcript'
+  return e.kind === 'file' && AGENT_META_NAME.test(e.name) ? 'meta' : null
 }
 
 /** Every agent transcript under `dir`, at any depth, hidden names skipped,
  * and into `metas`, where given, every agent's meta file: the walk
- * agentFiles and projectFiles both make. */
+ * agentFiles and projectFiles both make.  The folders that would not
+ * list, `dir` among them where it would not: what lies under them is not
+ * in `out`, whether or not they hold any. */
 export async function agentWalk($: $, dir: string, out: Listed[],
-  metas?: Listed[]): Promise<void> {
-  for (const e of await listDir($, dir)) {
+  metas?: Listed[]): Promise<string[]> {
+  const entries = await listOrNull($, dir)
+  if (!entries) return [dir]
+  const failed: string[] = []
+  for (const e of entries) {
     if (e.name.startsWith('.')) continue
     const p = joinPath(dir, e.name)
-    if (e.kind === 'dir') await agentWalk($, p, out, metas)
-    else if (AGENT_NAME.test(e.name)) {
+    if (e.kind === 'dir') {
+      failed.push(...await agentWalk($, p, out, metas))
+      continue
+    }
+    const kind = agentEntryOf(e)
+    if (kind === 'transcript') {
       out.push({ path: p, size: e.size, mtimeMs: e.mtimeMs })
-    } else if (metas && e.kind === 'file' && AGENT_META_NAME.test(e.name)) {
+    } else if (metas && kind === 'meta') {
       metas.push({ path: p, size: e.size, mtimeMs: e.mtimeMs })
     }
   }
+  return failed
 }
 
 
