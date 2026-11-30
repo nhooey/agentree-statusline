@@ -16,6 +16,7 @@ import type { Calib, Snapshot } from "./claude_calib.ts";
 import { isDict, pyGet, pyTruthy } from "./py.ts";
 import type { Dict } from "./py.ts";
 import type { Prepared } from "./agent_row.ts";
+import { parseStatus, stopped } from "./agent_lifecycle.ts";
 
 /** sum() of floats, left to right. */
 function addUp(values: Iterable<number>): number {
@@ -135,13 +136,25 @@ export type ListedAgent = {
   readonly teammateId?: string;
 };
 
-/** The renderer's status for `$.agent.list()`'s AgentStatus: `waiting`
- * stays waiting, an agent that ended its turn on background work it owns,
- * a plan's approval or an Agent call, which the renderer draws paused
- * (parked); an idle teammate has finished its turn. */
+/** The renderer's status for `$.agent.list()`'s AgentStatus, as the task
+ * carries it for agent_lifecycle.ts's parseStatus: `waiting` stays
+ * waiting, an agent that ended its turn on background work it owns, a
+ * plan's approval or an Agent call, which the renderer draws paused
+ * (parked); an idle teammate has finished its turn, and so has an agent
+ * the list no longer has (none). */
 export function taskStatus(status: string | undefined): string {
   if (status === "idle") return "completed";
   return status ?? "completed";
+}
+
+/** Where an agent's transcript starts, in epoch seconds: its first span,
+ * open or closed, or else its last record; null for no fold, or one with
+ * none. */
+export function agentStart(fold: AgentFold | null): number | null {
+  if (fold === null) return null;
+  const starts = [fold.work[0]?.[0], fold.spanState[0], fold.lastSeen]
+    .filter((t): t is number => typeof t === "number");
+  return starts.length ? Math.min(...starts) : null;
 }
 
 /** One agent the band's tree may draw: its entry in the agent list (none
@@ -170,15 +183,11 @@ export function inboxTargets(
   const targets = new Map<string, string>();
   const firsts: number[] = [];
   for (const a of agents) {
-    const status = a.listed ? taskStatus(a.listed.status) : "completed";
     const path = pathOf(a.id);
-    if (!path || status === "killed" || status === "failed") continue;
+    if (!path || stopped(parseStatus(taskStatus(a.listed?.status)))) continue;
     targets.set(a.id, path);
-    // Its first span, open or closed, or its last record: taskOf's start.
-    const f = a.fold;
-    const starts = f === null ? [] : [f.work[0]?.[0], f.spanState[0],
-      f.lastSeen].filter((t): t is number => typeof t === "number");
-    if (starts.length) firsts.push(Math.min(...starts));
+    const start = agentStart(a.fold);
+    if (start !== null) firsts.push(start);
   }
   return [targets, firsts.length ? Math.min(...firsts) : null];
 }
@@ -200,29 +209,21 @@ export type TreeTask = {
 
 /** The task the renderer reads, from the agent list and the fold: its id,
  * name, kind (`in_process_teammate` for a teammate, else `local_agent`),
- * status (an agent the list no longer has is completed), description,
- * start (its transcript's first span, in ms), model and effort.  `label`,
- * Claude Code's activity, is left empty: the tree draws the agent's
- * progress update in its place. */
+ * status (taskStatus), description, start (agentStart, in ms), model and
+ * effort.  `label`, Claude Code's activity, is left empty: the tree draws
+ * the agent's progress update in its place. */
 function taskOf(a: AgentInput, usage: Dict | null): Dict {
   const meta = a.meta ?? {};
-  const starts: number[] = [];
-  if (usage !== null) {
-    const work = usage.work as Span[];
-    if (work.length) starts.push(work[0][0]);
-    for (const k of ["open_at", "last_seen"]) {
-      if (typeof usage[k] === "number") starts.push(usage[k] as number);
-    }
-  }
+  const start = agentStart(a.fold);
   const str = (v: unknown): string => typeof v === "string" ? v : "";
   return {
     id: a.id,
     name: str(a.listed?.name) || str(meta.name),
     type: a.listed?.teammateId ? "in_process_teammate" : "local_agent",
-    status: a.listed ? taskStatus(a.listed.status) : "completed",
+    status: taskStatus(a.listed?.status),
     description: str(a.listed?.description) || str(meta.description),
     label: "",
-    startTime: starts.length ? Math.min(...starts) * 1000 : null,
+    startTime: start === null ? null : start * 1000,
     model: usage !== null ? str(usage.model) : "",
     effort: usage !== null ? str(usage.effort) : "",
     tokenSamples: [],
@@ -241,8 +242,8 @@ export function treeTasks(agents: readonly AgentInput[], now: number,
     let usage = a.fold ? agentUsageOf(a.fold) : null;
     const task = taskOf(a, usage);
     if (usage !== null) {
-      const [modelS, toolS] = agentClock(usage, task.status === "running",
-        now);
+      const [modelS, toolS] = agentClock(usage,
+        parseStatus(task.status).kind === "running", now);
       usage = { ...usage, model_s: modelS, tool_s: toolS };
     }
     const filled: Dict = { ...(usage ?? NO_USAGE), inbox: a.inbox,

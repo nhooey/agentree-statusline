@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as cells from "../src/cells.ts";
+import { parseStatus, stopped } from "../src/agent_lifecycle.ts";
 import * as fm from "../src/formatting.ts";
 import type { Env, Settings } from "../src/formatting.ts";
 import { enc, revive as reviveSpans } from "./formatting_codec.ts";
@@ -76,7 +77,8 @@ const FNS: { [fn: string]: (st: Settings, a: any[]) => unknown } = {
   model_label: (_st, a) => cells.modelLabel(a[0]),
   model_spec: (_st, a) => cells.modelSpec(a[0]),
   effort_glyph: (_st, a) => cells.effortGlyph(a[0]),
-  eta_reading: (_st, a) => cells.etaReading(a[0], a[1], a[2], a[3], a[4]),
+  eta_reading: (_st, a) => cells.etaReading(a[0], a[1], a[2],
+    stopped(parseStatus(a[3])), a[4]),
   inherit_eta: (_st, a) => cells.inheritEta(a[0], a[1], a[2]),
   project_name: (_st, a) => cells.projectName(a[0], a[1]),
 };

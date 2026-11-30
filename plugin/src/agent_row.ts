@@ -10,10 +10,9 @@
 // included, else the default.  So a usage that is null, or holds only
 // some fields, reads as one with the defaults.
 import {
-  E_GIT_OK, E_MODE_AGENTS, E_MODE_API_ERROR, E_MODE_DONE, E_MODE_ETA,
-  E_MODE_FAILED, E_MODE_HELD, E_MODE_KILLED, E_MODE_MONITOR, E_MODE_QUEUED,
-  E_MODE_SHELL, E_PHASE_END, E_PHASE_PAUSE, E_PHASE_RUN, E_TOOL, E_WAIT,
-  E_WORK, MAG_SHARE_AGENT, QUIET_S, QUIET_WARN_S,
+  E_GIT_OK, E_MODE_MONITOR, E_MODE_SHELL, E_PHASE_END, E_PHASE_PAUSE,
+  E_PHASE_RUN, E_TOOL, E_WAIT, E_WORK, MAG_SHARE_AGENT, QUIET_S,
+  QUIET_WARN_S,
 } from "./spec.ts";
 import { durFmt, grade, padVal, seg, visWidth } from "./formatting.ts";
 import type { Settings } from "./formatting.ts";
@@ -21,8 +20,12 @@ import { ink, paint, span, spans } from "./spans.ts";
 import type { Span, SpanLike } from "./spans.ts";
 import { isDict, pyGet, pyOr, pyTruthy } from "./py.ts";
 import type { Dict } from "./py.ts";
-import { charSlice, firstMax, firstMin, toFloat, valueText } from "./exact.ts";
+import { firstMax, firstMin, toFloat, valueText } from "./exact.ts";
 import { WAITING_TOOLS, etaFinish, squash } from "./claude_records.ts";
+import {
+  holdsParent, lifecycle, parseStatus, stopped,
+} from "./agent_lifecycle.ts";
+import type { Lifecycle, TaskStatus } from "./agent_lifecycle.ts";
 import type { Limits } from "./claude_sources.ts";
 import {
   A_RATE_W, CELLS, inheritEta, renderBackground, renderCompactions,
@@ -36,12 +39,6 @@ export const A_STATE_W = 2, A_TICK_S = 5.0;
 export const A_SILENT_S = QUIET_S, A_SILENT_WARN_S = QUIET_WARN_S;
 // The blanks between the label's name, branch and activity.
 export const A_LABEL_GAP = 2;
-
-export const END_MARK: ReadonlyMap<string, string> = new Map([
-  ["completed", E_MODE_DONE], ["failed", E_MODE_FAILED],
-  ["killed", E_MODE_KILLED]]);
-export const PAUSE_MARK: ReadonlyMap<string, string> = new Map([
-  ["bash", E_MODE_SHELL], ["monitor", E_MODE_MONITOR]]);
 
 // ════════════════════════════════════════════════════════════════════════════
 // Reading the prepared records.
@@ -89,8 +86,8 @@ export function hasId(t: unknown): t is Dict {
 
 /** Tokens a second over the task's samples, A_TICK_S apart; null unless
  * running with two samples toFloat reads. */
-export function tokenRate(samples: unknown, status: string): number | null {
-  if (status !== "running" || !Array.isArray(samples) || samples.length < 2) {
+export function tokenRate(samples: unknown, s: TaskStatus): number | null {
+  if (s.kind !== "running" || !Array.isArray(samples) || samples.length < 2) {
     return null;
   }
   const first = toFloat(samples[0]), last = toFloat(samples.at(-1));
@@ -98,59 +95,20 @@ export function tokenRate(samples: unknown, status: string): number | null {
   return Math.max(0.0, last - first) / (A_TICK_S * (samples.length - 1));
 }
 
-/** The row's two state marks, (phase, mode), at `now`, else at the
- * clock. */
-export function agentState(status: string, usage: unknown = null,
-  waitingOn = false, now: number | null = null): [string, string] {
-  if (status === "running") {
-    const names = uaList(usage, "pending").map((p) => p[1]);
-    const mode = ua(usage, "eta") === null ? ""
-      : names.some((n) => WAITING_TOOLS.has(n)) ? E_WAIT
-      : names.length ? E_TOOL : E_WORK;
-    return [E_PHASE_RUN, mode];
-  }
-  if (status === "pending") return [E_PHASE_PAUSE, E_MODE_QUEUED];
-  const eta = ua(usage, "eta") as Eta;
-  const bg = ua(usage, "background", []);
-  const t = now === null ? Date.now() / 1000 : now;
-  if (pyTruthy(ua(usage, "api_error", false)) &&
-    (status === "completed" || status === "failed")) {
-    // Claude Code calls an agent whose last request failed for good
-    // completed; the mark says why it stopped.
-    return [parked(status, eta, t, waitingOn, bg) ? E_PHASE_PAUSE
-      : E_PHASE_END, E_MODE_API_ERROR];
-  }
-  if (parked(status, eta, t, waitingOn, bg)) {
-    const kinds = uaList(usage, "background").map((b) => b[1]);
-    const woke = (["bash", "monitor"] as const).find((k) => kinds.includes(k));
-    return [E_PHASE_PAUSE, waitingOn ? E_MODE_AGENTS
-      : woke !== undefined ? PAUSE_MARK.get(woke)!
-      : status === "waiting" ? E_MODE_HELD : E_MODE_ETA];
-  }
-  const end = END_MARK.get(status);
-  if (end !== undefined) return [E_PHASE_END, end];
-  return status ? [charSlice(status, null, 2), ""] : ["", ""];
-}
-
 const PHASES: readonly string[] = [E_PHASE_RUN, E_PHASE_PAUSE, E_PHASE_END,
   ""];
 
-/** The phase circle alone: the mode is the Doing cell's; see renderDoing. */
-export function renderPhase(status: string, usage: unknown = null,
-  waitingOn = false, now: number | null = null): Span[] {
-  return spans(phaseSpan(agentState(status, usage, waitingOn, now)[0]));
-}
-
-/** The phase circle, or a status never seen in amber. */
+/** The phase circle alone, the mode being the Doing cell's (see
+ * renderDoing), or a status never seen in amber. */
 function phaseSpan(phase: string): Span {
   return span(phase, PHASES.includes(phase) ? null : "F_AMB");
 }
 
 /** How many background tasks of `kind` the agent has not heard the end
- * of; 0 once it failed or was killed, whose tasks stop with it. */
-export function backgroundCount(status: string, usage: unknown,
+ * of; 0 once it stopped, its tasks stopping with it. */
+export function backgroundCount(s: TaskStatus, usage: unknown,
   kind: string): number {
-  if (status === "failed" || status === "killed") return 0;
+  if (stopped(s)) return 0;
   return uaList(usage, "background").filter((b) => b[1] === kind).length;
 }
 
@@ -168,28 +126,6 @@ export function agentElapsed(startMs: unknown, now: number | null,
   return Math.max(0.0, t - t0);
 }
 
-/** Whether a task is only waiting at `now`: one `$.agent.list()` calls
- * waiting, or one Claude Code calls completed with an agent under it, a
- * background task it started, or an ETA with time left at `now`.  The
- * ETA holds it only until the report's epoch plus the seconds it said
- * were left; past that, it has finished.  A report of 0s is the skill's
- * sign-off, and liveEta reads a SubagentHandback call as one: an agent
- * that has handed back, and has not been resumed since, has finished. */
-export function parked(status: string, eta: unknown, now: number,
-  waitingOn = false, background: unknown = []): boolean {
-  return status === "waiting" || (status === "completed" &&
-    (etaLeft(eta, now) || waitingOn || pyTruthy(background)));
-}
-
-/** Whether `eta`, a report as (epoch, seconds left), has time left at
- * `now`: some was left at the report, and its epoch plus that is later
- * than `now`. */
-function etaLeft(eta: unknown, now: number): boolean {
-  if (!Array.isArray(eta) || eta.length < 2) return false;
-  const at = Number(eta[0]), left = Number(eta[1]);
-  return left > 0 && at + left > now;
-}
-
 /** The ids with an agent running or not yet started anywhere under them. */
 export function runningParents(prepared: readonly Prepared[]): Set<string> {
   const parent = new Map<string, string>();
@@ -200,7 +136,7 @@ export function runningParents(prepared: readonly Prepared[]): Set<string> {
   }
   const out = new Set<string>();
   for (const [t] of prepared) {
-    if (hasId(t) && (t.status === "running" || t.status === "pending")) {
+    if (hasId(t) && holdsParent(parseStatus(t.status))) {
       let up = parent.get(valueText(t.id)) ?? "";
       const seen = new Set<string>();
       while (up && !seen.has(up)) {
@@ -213,46 +149,49 @@ export function runningParents(prepared: readonly Prepared[]): Set<string> {
   return out;
 }
 
-/** The epoch the agent entered the state `mode` names, or null. */
-export function stateSince(status: string, usage: unknown, phase: string,
-  mode: string, task: unknown = null): number | null {
-  const pending = uaList(usage, "pending");
-  if (status === "running") {
-    let starts: unknown[];
-    if (mode === E_WAIT) {
-      starts = pending.filter((p) => WAITING_TOOLS.has(p[1])).map((p) => p[0]);
-    } else if (mode === E_TOOL) {
-      starts = pending.filter((p) => !WAITING_TOOLS.has(p[1]))
-        .map((p) => p[0]);
-    } else if (mode === E_WORK) {
-      starts = [ua(usage, "last_seen")];
-    } else {
-      starts = [];
+/** The epoch the agent of status `s` entered the state `lc.mode` names,
+ * or null. */
+export function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
+  task: unknown = null): number | null {
+  switch (s.kind) {
+    case "running": {
+      const pending = uaList(usage, "pending");
+      const starts: unknown[] = lc.mode === E_WAIT
+        ? pending.filter((p) => WAITING_TOOLS.has(p[1])).map((p) => p[0])
+        : lc.mode === E_TOOL
+        ? pending.filter((p) => !WAITING_TOOLS.has(p[1])).map((p) => p[0])
+        : lc.mode === E_WORK ? [ua(usage, "last_seen")] : [];
+      const got = starts.filter((t): t is number => t !== null &&
+        t !== undefined);
+      return got.length ? firstMin(got) : null;
     }
-    const got = starts.filter((t): t is number => t !== null &&
-      t !== undefined);
-    return got.length ? firstMin(got) : null;
+    case "pending":
+      return msToS(pyGet(pyOr(task, {}), "startTime"));
+    case "waiting":
+    case "completed":
+    case "failed":
+    case "killed":
+      return lc.end;
+    case "unknown":
+      return null;
   }
-  if (status === "pending") return msToS(pyGet(pyOr(task, {}), "startTime"));
-  if (phase === E_PHASE_PAUSE || phase === E_PHASE_END) {
-    return pyOr(ua(usage, "last_seen"), ua(usage, "last_epoch")) as
-      number | null;
-  }
-  return null;
+  const unreachable: never = s;
+  return unreachable;
 }
 
-/** What the agent is doing, and for how long: the mode mark, then the
- * time since stateSince, or 🤖's rate while its records keep landing. */
-export function renderDoing(st: Settings, status: string, usage: unknown,
-  waitingOn = false, rate: number | null = null, now: number | null = null,
+/** What the agent of status `s` is doing at `now`, and for how long: the
+ * mode mark, then the time since stateSince, or 🤖's rate while its
+ * records keep landing. */
+export function renderDoing(st: Settings, s: TaskStatus, lc: Lifecycle,
+  usage: unknown, rate: number | null, now: number,
   task: unknown = null): Span[] {
-  const t = now === null ? Date.now() / 1000 : now;
-  const [phase, mode] = agentState(status, usage, waitingOn, t);
+  const mode = lc.mode;
   if (!mode) return CELLS.rate(st, rate);
-  const since = stateSince(status, usage, phase, mode, task);
-  const secs = since === null ? null : Math.max(0.0, t - since);
+  const since = stateSince(s, lc, usage, task);
+  const secs = since === null ? null : Math.max(0.0, now - since);
   const figW = A_RATE_W - visWidth(mode, st.widths) - 1;
-  if (mode === E_WORK && status === "running" && rate !== null &&
+  // 🤖 is a running agent's mode alone.
+  if (mode === E_WORK && rate !== null &&
     (secs === null || secs < A_SILENT_S)) {
     return CELLS.rate(st, rate, mode);
   }
@@ -288,8 +227,7 @@ export function inheritedEtas(prepared: readonly Prepared[]):
     seen: readonly string[] = []): number | null => {
     if (memo.has(tid)) return memo.get(tid)!;
     const [t, u] = rows.get(tid)!;
-    const st = strOr(t.status);
-    const own = st !== "killed" && st !== "failed"
+    const own = !stopped(parseStatus(t.status))
       ? etaFinish((pyOr(ua(u, "eta"), []) as readonly number[])) : null;
     const ends = [own, ...(kids.get(tid) ?? [])
       .filter((k) => !seen.includes(k))
@@ -325,7 +263,7 @@ export type PanelWidths = {
 export function agentCells(st: Settings, task: Dict, usage: unknown,
   meta: unknown, shares: unknown, limits: Limits, now: number | null = null,
   eta: Eta | false = false, waitingOn = false): { [key: string]: Span[] } {
-  const status = strOr(task.status);
+  const status = parseStatus(task.status);
   const model = pyOr(pyOr(strOr(task.model), ua(usage, "model", "")),
     strOr(pyGet(meta, "model"))) as string;
   const week = pyGet(shares, "week");
@@ -333,8 +271,8 @@ export function agentCells(st: Settings, task: Dict, usage: unknown,
   const billed = pyTruthy(ua(usage, "parts", []));
   const ownEta = ua(usage, "eta") as Eta;
   const t = now === null ? Date.now() / 1000 : now;
-  const live = status === "running" ||
-    parked(status, ownEta, t, waitingOn, ua(usage, "background", []));
+  const lc = lifecycle(status, usage, waitingOn, t);
+  const live = lc.live;
   // A finished row stops at its last billed stamp, else at its last
   // working span; with neither, ⌛ is blank.
   const work = uaList(usage, "work");
@@ -359,7 +297,7 @@ export function agentCells(st: Settings, task: Dict, usage: unknown,
   const etaNow = end === null ? now : Math.min(t, end);
   const endless = pyTruthy(shownEta) && shownEta![1] === Infinity;
   const etaCell = !live && (signedOff || endless) ? [] : CELLS.eta(st,
-    shownEta, task.startTime, etaNow, status,
+    shownEta, task.startTime, etaNow, stopped(status),
     ua(usage, "last_epoch") as number | null, signedOff);
   const elapsed = clocked ? agentElapsed(task.startTime, now, end, first)
     : null;
@@ -368,8 +306,8 @@ export function agentCells(st: Settings, task: Dict, usage: unknown,
     ["model", CELLS.model(st, model,
       pyOr(strOr(task.effort), ua(usage, "effort", "")) as string)],
     // What it is doing and for how long, or its token rate.
-    ["rate", renderDoing(st, status, usage, waitingOn,
-      tokenRate(task.tokenSamples, status), now, task)],
+    ["rate", renderDoing(st, status, lc, usage,
+      tokenRate(task.tokenSamples, status), t, task)],
     ["cost", billed
       ? CELLS.cost(st, ua(usage, "cost", 0) as number) : []],
     ["ctx", CELLS.ctx(st, ua(usage, "ctx_tokens", 0) as number,
@@ -408,9 +346,11 @@ export function agentLabel(st: Settings, task: Dict, usage: unknown,
   widths0: PanelWidths | null = null, packed = false,
   now: number | null = null): Piece[] {
   const widths: Partial<PanelWidths> = widths0 ?? {};
-  const status = strOr(task.status), kind = strOr(task.type);
+  const status = parseStatus(task.status), kind = strOr(task.type);
+  const { phase } = lifecycle(status, usage, waitingOn,
+    now === null ? Date.now() / 1000 : now);
   const head = spans([renderKind(strOr(pyGet(meta, "agentType")), kind),
-    seg(st, A_STATE_W, renderPhase(status, usage, waitingOn, now)), " "]);
+    seg(st, A_STATE_W, spans(phaseSpan(phase))), " "]);
   const out: Piece[] = [{ path: "name.kind", spans: head, drop: 0 }];
   const counts: [string, number, Span[]][] = [
     ["state.kids", kidsW, renderKids(kids)],

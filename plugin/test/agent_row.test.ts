@@ -8,23 +8,41 @@ import {
 } from "../src/claude_records.ts";
 import { inheritEta } from "../src/cells.ts";
 import { agentUsageOf } from "../src/subagent_tasks.ts";
+import { lifecycle, parseStatus } from "../src/agent_lifecycle.ts";
+import { E_PHASE_PAUSE } from "../src/spec.ts";
+
+/** The row's (phase, mode) at `now`, else at the clock. */
+function agentState(status: string, usage: unknown = null,
+  waitingOn = false, now: number | null = null): [string, string] {
+  const lc = lifecycle(parseStatus(status), usage, waitingOn,
+    now ?? Date.now() / 1000);
+  return [lc.phase, lc.mode];
+}
+
+/** Whether an agent is only waiting at `now`: live, and paused. */
+function parked(status: string, eta: unknown, now: number,
+  waitingOn = false, background: unknown = []): boolean {
+  const lc = lifecycle(parseStatus(status), { eta, background }, waitingOn,
+    now);
+  return lc.live && lc.phase === E_PHASE_PAUSE;
+}
 
 test("a waiting agent is paused, on its shell, its Monitor, its agents, " +
   "or else on what it is held for", () => {
   const bg = (kinds: string[]) => ({ eta: [], pending: [],
     background: kinds.map((k, i) => ["b" + i, k]) });
-  assert.deepEqual(ar.agentState("waiting", bg(["bash"])), ["🟡", "💻"]);
-  assert.deepEqual(ar.agentState("waiting", bg(["monitor"])), ["🟡", "📡"]);
-  assert.deepEqual(ar.agentState("waiting", bg([]), true), ["🟡", "💤"]);
-  assert.deepEqual(ar.agentState("waiting", bg([])), ["🟡", "📋"]);
-  assert.ok(ar.parked("waiting", [], 1000, false, []));
+  assert.deepEqual(agentState("waiting", bg(["bash"])), ["🟡", "💻"]);
+  assert.deepEqual(agentState("waiting", bg(["monitor"])), ["🟡", "📡"]);
+  assert.deepEqual(agentState("waiting", bg([]), true), ["🟡", "💤"]);
+  assert.deepEqual(agentState("waiting", bg([])), ["🟡", "📋"]);
+  assert.ok(parked("waiting", [], 1000, false, []));
 });
 
 test("a completed agent is parked on an ETA with time left, and finished " +
   "on its 0s sign-off", () => {
-  assert.ok(ar.parked("completed", [1000, 60], 1030, false, []));
-  assert.ok(!ar.parked("completed", [1000, 0], 1000, false, []));
-  assert.ok(!ar.parked("completed", [], 1000, false, []));
+  assert.ok(parked("completed", [1000, 60], 1030, false, []));
+  assert.ok(!parked("completed", [1000, 0], 1000, false, []));
+  assert.ok(!parked("completed", [], 1000, false, []));
 });
 
 test("a completed agent's pause on its ETA ends when the ETA runs out, " +
@@ -33,20 +51,20 @@ test("a completed agent's pause on its ETA ends when the ETA runs out, " +
   const at = (eta: number[], kinds: string[] = []) => ({ eta, pending: [],
     background: kinds.map((k, i) => ["b" + i, k]) });
   const live = at([NOW - 60, 240]);
-  assert.ok(ar.parked("completed", live.eta, NOW, false, live.background));
-  assert.deepEqual(ar.agentState("completed", live, false, NOW),
+  assert.ok(parked("completed", live.eta, NOW, false, live.background));
+  assert.deepEqual(agentState("completed", live, false, NOW),
     ["🟡", "⛳"]);
   const gone = at([NOW - 600, 240]);
-  assert.ok(!ar.parked("completed", gone.eta, NOW, false, gone.background));
-  assert.deepEqual(ar.agentState("completed", gone, false, NOW),
+  assert.ok(!parked("completed", gone.eta, NOW, false, gone.background));
+  assert.deepEqual(agentState("completed", gone, false, NOW),
     ["⚫", "✅"]);
   const shell = at([NOW - 600, 240], ["bash"]);
-  assert.ok(ar.parked("completed", shell.eta, NOW, false, shell.background));
-  assert.deepEqual(ar.agentState("completed", shell, false, NOW),
+  assert.ok(parked("completed", shell.eta, NOW, false, shell.background));
+  assert.deepEqual(agentState("completed", shell, false, NOW),
     ["🟡", "💻"]);
   const zero = at([NOW - 60, 0]);
-  assert.ok(!ar.parked("completed", zero.eta, NOW, false, zero.background));
-  assert.deepEqual(ar.agentState("completed", zero, false, NOW),
+  assert.ok(!parked("completed", zero.eta, NOW, false, zero.background));
+  assert.deepEqual(agentState("completed", zero, false, NOW),
     ["⚫", "✅"]);
 });
 
@@ -95,9 +113,9 @@ test("a SubagentHandback ends the agent as a 0s sign-off does; resumed, it " +
     result(12, "hb")];
   const k = usage(gave);
   assert.deepEqual(k.eta, [T0 + 12 * 60, 0]);
-  assert.ok(!ar.parked("completed", k.eta, T0 + 13 * 60, false,
+  assert.ok(!parked("completed", k.eta, T0 + 13 * 60, false,
     k.background));
-  assert.deepEqual(ar.agentState("completed", k, false, T0 + 13 * 60),
+  assert.deepEqual(agentState("completed", k, false, T0 + 13 * 60),
     ["⚫", "✅"]);
   const st = fm.settings({}, true, false, 5);
   assert.deepEqual(ar.agentCells(st, { id: "k", status: "completed",
@@ -105,15 +123,15 @@ test("a SubagentHandback ends the agent as a 0s sign-off does; resumed, it " +
     .eta ?? [], []);
   const l = usage([...gave, user(14), says(15, ETA + "5m")]);
   assert.deepEqual(l.eta, [T0 + 15 * 60, 300]);
-  assert.equal(ar.agentState("running", l)[0], "🟢");
+  assert.equal(agentState("running", l)[0], "🟢");
   const m = usage([user(10), call(11, "t1", "Bash"),
     result(12, "t1", { toolUseResult: { backgroundTaskId: "sh1" } }),
     says(13, ETA + "10m", "end_turn")]);
   assert.deepEqual(m.eta, [T0 + 13 * 60, 600]);
   assert.deepEqual(m.background, [["sh1", "bash"]]);
-  assert.ok(ar.parked("completed", m.eta, T0 + 14 * 60, false,
+  assert.ok(parked("completed", m.eta, T0 + 14 * 60, false,
     m.background));
-  assert.equal(ar.agentState("completed", m, false, T0 + 14 * 60)[0], "🟡");
+  assert.equal(agentState("completed", m, false, T0 + 14 * 60)[0], "🟡");
 });
 
 test("an ∞ report reads ∞, never counted down or over, and parks the " +
@@ -129,8 +147,8 @@ test("an ∞ report reads ∞, never counted down or over, and parks the " +
     assert.match(cell("running", at), /^⛳ +∞$/u);
     assert.match(cell("completed", at), /^⛳ +∞$/u);
   }
-  assert.ok(ar.parked("completed", own, NOW + 86400, false, []));
-  assert.deepEqual(ar.agentState("completed", { eta: own, pending: [],
+  assert.ok(parked("completed", own, NOW + 86400, false, []));
+  assert.deepEqual(agentState("completed", { eta: own, pending: [],
     background: [] }, false, NOW + 86400), ["🟡", "⛳"]);
 });
 
