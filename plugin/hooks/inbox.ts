@@ -27,15 +27,21 @@ type $ = EngineInterface
  * holds, counted and not folded. */
 type Rest = { sends: [number, string][]; got: number[] }
 
-/** A session's inbox fold as this load keeps it: each file's entry, the
- * stamp (size and mtime) each was last read at and its unfolded rest,
- * the paths whose entries came off the save and are yet to be checked
- * against their files, the sequence number of the last save, whether
- * anything moved since it, and when it was. */
+/** One file's fold as this load keeps it.  `unchecked`: its entry as the
+ * save holds it, yet to be checked against the file.  `current`: its entry
+ * read on to the stamp (size and mtime) the file had then, and its
+ * unfolded rest.  A file with no record has no fold. */
+type FileRecord =
+  | { state: 'unchecked'; entry: InboxEntry }
+  | { state: 'current'; entry: InboxEntry; stamp: string; rest: Rest }
+type Current = Extract<FileRecord, { state: 'current' }>
+
+/** A session's inbox fold as this load keeps it: each file's record, the
+ * sequence number of the last save, whether anything moved since it, and
+ * when it was. */
 type Kept = {
-  entries: Map<string, InboxEntry>; stamps: Map<string, string>
-  rests: Map<string, Rest>; unchecked: Set<string>
-  seq: number; dirty: boolean; savedAt: number
+  files: Map<string, FileRecord>; seq: number; dirty: boolean
+  savedAt: number
 }
 
 const kept = new Map<string, Kept>()
@@ -65,23 +71,26 @@ export async function inboxNow($: $, transcript: string,
     const k = kept.get(transcript) ?? await loadKept($, dir)
     kept.set(transcript, k)
     const listed = new Set(files.map((f) => f.path))
-    for (const p of [...k.entries.keys()]) {
-      if (!listed.has(p)) k.dirty = forget(k, p) || k.dirty
+    for (const p of k.files.keys()) {
+      if (listed.has(p)) continue
+      k.files.delete(p)
+      k.dirty = true
     }
     const read = new Set<string>()
-    const at = async (f: Listed) => {
+    const at = async (f: Listed): Promise<Current | undefined> => {
       if (!read.has(f.path)) {
         read.add(f.path)
         await readOn($, k, f, f.path === transcript)
       }
-      return k.entries.has(f.path)
+      const r = k.files.get(f.path)
+      return r?.state === 'current' ? r : undefined
     }
     const sent = new Map<string, number[]>()
     for (const f of files) {
       if (since !== null && f.mtimeMs / 1000 < since) continue
-      if (!await at(f)) continue
-      const rest = k.rests.get(f.path)?.sends ?? []
-      for (const [t, target] of [...k.entries.get(f.path)!.sends, ...rest]) {
+      const r = await at(f)
+      if (!r) continue
+      for (const [t, target] of [...r.entry.sends, ...r.rest.sends]) {
         if (!targets.has(target)) continue
         if (!sent.has(target)) sent.set(target, [])
         sent.get(target)!.push(t)
@@ -91,9 +100,8 @@ export async function inboxNow($: $, transcript: string,
     const got = new Map<string, number[]>()
     for (const aid of sent.keys()) {
       const f = byPath.get(targets.get(aid)!)
-      got.set(aid, f && f.path !== transcript && await at(f)
-        ? [...k.entries.get(f.path)!.got, ...k.rests.get(f.path)?.got ?? []]
-        : [])
+      const r = f && f.path !== transcript ? await at(f) : undefined
+      got.set(aid, r ? [...r.entry.got, ...r.rest.got] : [])
     }
     await save($, dir, k)
     return inboxTally(sent, (aid) => got.get(aid) ?? [])
@@ -108,17 +116,11 @@ export async function inboxNow($: $, transcript: string,
 async function loadKept($: $, dir: string): Promise<Kept> {
   const [entries, seq] = inboxFoldLoad(await Promise.all(
     INBOX_SLOTS.map((n) => readText($, joinPath(dir, n)))))
-  return { entries, stamps: new Map(), rests: new Map(),
-    unchecked: new Set(entries.keys()), seq, dirty: false,
-    savedAt: -Infinity }
-}
-
-/** `path` dropped from `k`: true where it had an entry. */
-function forget(k: Kept, path: string): boolean {
-  k.stamps.delete(path)
-  k.rests.delete(path)
-  k.unchecked.delete(path)
-  return k.entries.delete(path)
+  return {
+    files: new Map([...entries].map(([p, entry]): [string, FileRecord] =>
+      [p, { state: 'unchecked', entry }])),
+    seq, dirty: false, savedAt: -Infinity,
+  }
 }
 
 /** The check digest of `path`, `size` long, at `pos`. */
@@ -128,19 +130,32 @@ async function tailAt($: $, path: string, pos: number, size: number):
     Math.max(0, pos - INBOX_CHECK_BYTES), pos, size))
 }
 
-/** File `f`'s entry in `k` read on to its end, PIECE at a time, and its
- * last line, with no newline yet, read as its rest.  An entry from the save is read on from only where its check
- * digest still matches, and one past the file's end not at all: either
- * is folded afresh.  A file that will not read loses its entry. */
+/** Whether file `f` reads on from the entry of `r`, its record: not where
+ * the entry is past the file's end, and for an entry off the save only
+ * where its check digest still matches. */
+async function readsOn($: $, r: FileRecord, f: Listed): Promise<boolean> {
+  if (r.entry.pos > f.size) return false
+  switch (r.state) {
+    case 'current':
+      return true
+    case 'unchecked':
+      return await tailAt($, f.path, r.entry.pos, f.size) === r.entry.tail
+    default:
+      return r satisfies never
+  }
+}
+
+/** File `f`'s record in `k` made current: its entry read on to its end,
+ * PIECE at a time, or folded afresh where it does not read on (readsOn),
+ * and its last line, with no newline yet, read as its rest.  A file that
+ * will not read loses its record. */
 async function readOn($: $, k: Kept, f: Listed, main: boolean):
   Promise<void> {
   const stamp = f.size + ':' + f.mtimeMs
-  if (k.stamps.get(f.path) === stamp && k.entries.has(f.path)) return
+  const was = k.files.get(f.path)
+  if (was?.state === 'current' && was.stamp === stamp) return
   try {
-    let e = k.entries.get(f.path)
-    if (e && (e.pos > f.size || (k.unchecked.has(f.path) &&
-      await tailAt($, f.path, e.pos, f.size) !== e.tail))) e = undefined
-    k.unchecked.delete(f.path)
+    let e = was && await readsOn($, was, f) ? was.entry : undefined
     const from = e?.pos ?? -1
     e ??= newInboxEntry()
     let rest: Uint8Array = new Uint8Array(0)
@@ -166,12 +181,11 @@ async function readOn($: $, k: Kept, f: Listed, main: boolean):
       e.mtime = String(Math.round(f.mtimeMs * 1e6))
       k.dirty = true
     }
-    k.entries.set(f.path, e)
-    k.stamps.set(f.path, stamp)
-    k.rests.set(f.path, { sends: inboxSendsOf(rest),
-      got: main ? [] : inboxDeliveriesOf(rest) })
+    k.files.set(f.path, { state: 'current', entry: e, stamp,
+      rest: { sends: inboxSendsOf(rest),
+        got: main ? [] : inboxDeliveriesOf(rest) } })
   } catch {
-    k.dirty = forget(k, f.path) || k.dirty
+    if (k.files.delete(f.path)) k.dirty = true
   }
 }
 
@@ -185,7 +199,8 @@ async function save($: $, dir: string, k: Kept): Promise<void> {
   k.savedAt = now
   try {
     await $.fs.write(joinPath(dir, INBOX_SLOTS[(k.seq + 1) % 2]),
-      inboxFoldText(k.entries, k.seq + 1))
+      inboxFoldText(new Map([...k.files].map(([p, r]) => [p, r.entry])),
+        k.seq + 1))
     k.seq += 1
     k.dirty = false
   } catch (err) {
