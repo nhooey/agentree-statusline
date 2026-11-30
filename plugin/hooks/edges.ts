@@ -285,12 +285,11 @@ export async function statusDoc($: $, places: Places): Promise<Dict> {
   // log's last line; the home folder, which a shell's toast draws as `~`
   // in its output file, and the session's directory, which a shell's row
   // draws a `cd` in its command apart from.
-  const ended = path && fold ? endedTasks(fold.tr.bgEnded) : []
+  const ended = path && fold ? endedTasks(fold.tr.bg) : []
   const agents = path && fold ? await withShellLines($, {
     ...await timed($, 'tree', () => agentsDoc($, path, tr,
       payload.current_dir, now, calib, snap)),
-    main_background: backgroundTasks(fold.tr.background, fold.tr.bgInfo,
-      fold.tr.bgEvents),
+    main_background: backgroundTasks(fold.tr.bg),
     ...ended.length ? { main_background_ended: ended } : {},
     home: places.home,
     cwd: payload.current_dir,

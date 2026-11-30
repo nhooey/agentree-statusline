@@ -706,15 +706,52 @@ const TASK_ID = /<task-id>([^<]+)<\/task-id>/;
  * stream's own. */
 export const MONITOR_EXPIRED = "<event>[Monitor expired";
 
-/** What a thread knows of its background tasks beyond their kind, for the
- * band's tree, as [label, start, command, output]: by task id, of each
- * task scanBackground's `open` holds, its label, the epoch it opened, null
- * where the record that opened it had no stamp, its call's command on one
- * line (backgroundCommand) and the file its output is written to, "" where
- * no record has named one yet; and by tool-use id, of each Bash or Monitor
- * call still waiting on its result, its label, a null start, its command
- * and "".  A key `open` does not hold is a call's. */
-export type BgInfo = Map<string, [string, number | null, string, string]>;
+/** A background task's kind: a shell run in the background, or a
+ * Monitor. */
+export type BgKind = "bash" | "monitor";
+
+/** What a thread knows of a background task while it runs, for the band's
+ * tree: its kind, its call's label (backgroundLabel), the epoch it opened,
+ * null where the record that opened it had no stamp, its call's command on
+ * one line (backgroundCommand), the file its output is written to, "" where
+ * no record has named one yet, and, of a Monitor, the last line of its
+ * latest event (taskEvent), "" for none. */
+export type BgRun = {
+  readonly kind: BgKind;
+  readonly label: string;
+  readonly start: number | null;
+  readonly command: string;
+  readonly output: string;
+  readonly last: string;
+};
+
+/** One entry of a thread's BgTasks, by its phase:
+ *
+ * - `call`, keyed by tool-use id: a Bash or Monitor call waiting on its
+ *   result, with the id of the assistant message that made it ("" for
+ *   none), its label and its command;
+ * - `open`, keyed by task id: a task its call's result opened;
+ * - `closed`, keyed by task id: a task the thread heard the end of on a
+ *   stamped record, with that stamp as its `end` and the exit code its
+ *   notification gives (taskExit), null for none.
+ *
+ *   (none) ─call─▶ call ─result with a task id─▶ open ─end─▶ closed
+ *                   │                             ▲             │
+ *                   │                             └─opened again┘
+ *                   └─▶ gone: any other result, or another message
+ *
+ * An open task that ends on an unstamped record is gone, not closed. */
+export type BgEntry =
+  | { readonly phase: "call"; readonly msg: string; readonly label: string;
+    readonly command: string }
+  | ({ readonly phase: "open" } & BgRun)
+  | ({ readonly phase: "closed"; readonly end: number;
+    readonly exit: number | null } & BgRun);
+
+/** A thread's background tasks, by id, in the order each came into its
+ * phase: its calls waiting on a result, its open tasks and the latest
+ * BG_ENDED_KEEP of its closed ones (scanBackground). */
+export type BgTasks = Map<string, BgEntry>;
 
 /** A background task as the band's tree draws it: its task id, its
  * kind, "bash" or "monitor", its label and the epoch it opened, null
@@ -723,8 +760,8 @@ export type BgInfo = Map<string, [string, number | null, string, string]>;
  * that has closed, the epoch of the record that closed it, and its exit
  * code where the notification that closed it gives one (taskExit); and
  * the last line of its output with text (lastLine), absent where none is
- * known: a Monitor's off its latest event (BgEvents), a shell's off its
- * log, which the plugin's hook reads. */
+ * known: a Monitor's off its latest event (BgRun), a shell's off its log,
+ * which the plugin's hook reads. */
 export type BgTask = {
   readonly id: string;
   readonly kind: string;
@@ -737,18 +774,9 @@ export type BgTask = {
   readonly last?: string;
 };
 
-/** The last line with text of each open Monitor's latest event, by task
- * id, for the band's tree.  The plugin's alone, as BgEnded is: no save
- * writes them. */
-export type BgEvents = Map<string, string>;
-
-/** The background tasks a thread has heard the end of, by task id, each
- * with its `end`, the latest BG_ENDED_KEEP of them, for the band's tree
- * to keep a closed task's row drawn a while (`finished-within`).  The
- * plugin's alone: no save writes them, so a fold read back has none. */
-export type BgEnded = Map<string, BgTask>;
-
-/** How many closed background tasks a thread's BgEnded keeps. */
+/** How many closed background tasks a thread's BgTasks keeps, for the
+ * band's tree to keep a closed task's row drawn a while
+ * (`finished-within`). */
 export const BG_ENDED_KEEP = 8;
 
 /** The most characters of a call's text a background task keeps as its
@@ -851,146 +879,232 @@ export function backgroundOutput(block: unknown): string {
   return m ? m[1] : "";
 }
 
-/** The open tasks of `open`, in the order they opened, each with what
- * `info` knows of it and its last event in `events`, where given. */
-export function backgroundTasks(open: ReadonlyMap<string, string>,
-  info: BgInfo, events?: BgEvents): BgTask[] {
-  return [...open].map(([id, kind]) => {
-    const got = info.get(id);
-    const last = events?.get(id) ?? "";
-    return { id, kind, label: got?.[0] ?? "", start: got?.[1] ?? null,
-      command: got?.[2] ?? "", output: got?.[3] ?? "",
-      ...last ? { last } : {} };
-  });
+/** A BgRun as the band's tree draws it, with its id. */
+function runRow(id: string, t: BgRun): BgTask {
+  return { id, kind: t.kind, label: t.label, start: t.start,
+    command: t.command, output: t.output };
 }
 
-/** The closed tasks of `ended`, in the order they closed. */
-export function endedTasks(ended: BgEnded | undefined): BgTask[] {
-  return [...(ended ?? new Map<string, BgTask>()).values()];
+/** The open tasks of `tasks`, in the order they opened, each with the last
+ * line of its latest event where it has one. */
+export function backgroundTasks(tasks: BgTasks): BgTask[] {
+  const out: BgTask[] = [];
+  for (const [id, t] of tasks) {
+    if (t.phase === "open") {
+      out.push({ ...runRow(id, t), ...t.last ? { last: t.last } : {} });
+    }
+  }
+  return out;
 }
 
-/** `info` as a save writes it: [key, label, start, command, output] for
- * each entry. */
-export function bgInfoJson(info: BgInfo):
-  [string, string, number | null, string, string][] {
-  return [...info].map(([k, [label, t, cmd, out]]) =>
-    [k, label, t, cmd, out]);
+/** The closed tasks of `tasks`, in the order they closed, each with its
+ * end, its exit code where known and the last line of its latest event
+ * where it had one. */
+export function endedTasks(tasks: BgTasks): BgTask[] {
+  const out: BgTask[] = [];
+  for (const [id, t] of tasks) {
+    if (t.phase === "closed") {
+      out.push({ ...runRow(id, t), end: t.end,
+        ...t.exit === null ? {} : { exit: t.exit },
+        ...t.last ? { last: t.last } : {} });
+    }
+  }
+  return out;
 }
 
-/** A BgInfo read back from bgInfoJson's entries. */
-export function bgInfoOf(
-  xs: readonly [string, string, number | null, string, string][]): BgInfo {
-  return new Map(xs.map(([k, label, t, cmd, out]) =>
-    [k, [label, t, cmd, out]]));
+/** The open tasks of `tasks` as [task id, kind], in the order they
+ * opened: what keeps an agent that ended its turn alive while it waits,
+ * as Claude Code parks it on `bash:<id>` or `monitor:<id>` and marks it
+ * completed, and the payload carries neither. */
+export function openKinds(tasks: BgTasks): [string, BgKind][] {
+  const out: [string, BgKind][] = [];
+  for (const [id, t] of tasks) if (t.phase === "open") out.push([id, t.kind]);
+  return out;
 }
 
-/** A copy of `info` that folding on leaves `info` as it was. */
-export function copyBgInfo(info: BgInfo): BgInfo {
-  return new Map([...info].map(([k, [l, t, c, o]]) => [k, [l, t, c, o]]));
-}
-
-/** Fold one record into `open`, {task id: "bash" or "monitor"}, the
- * background tasks a thread started and has not heard the end of, and
- * into `info`, where given, what the band's tree knows of them (BgInfo).
+/** What one record says of a thread's background tasks, in the order
+ * bgStep takes it:
  *
- * These are what keep an agent that ended its turn alive while it waits:
- * Claude Code parks it on `bash:<id>` or `monitor:<id>` and marks it
- * completed, and the payload carries neither.  A task opens on the tool
- * result that hands back its id — `backgroundTaskId` for a Bash run in the
- * background, `taskId` beside `timeoutMs` for a Monitor.  It closes on a
- * `<task-notification>` for that id that carries a `<status>`, or says
- * a Monitor expired (MONITOR_EXPIRED), which carries none, or on the
- * thread ending it itself: TaskStop's result, or TaskOutput reading it
- * finished.  Its label and command are its call's (backgroundLabel,
- * backgroundCommand), kept from the Bash or Monitor call until the call's
- * result, which opens the task or lets the call go.  Its output file is
- * the one a Bash call's result names (backgroundOutput), or else the
- * `<output-file>` of the first `<task-notification>` for it that names
- * one, as each of a Monitor's does.  Where `ended` is given, an open task
- * that closes on a stamped record goes into it with that stamp as its
- * end, the exit code its notification gives (taskExit) and its last event
- * (BgEnded).  Where `events` is given, an open Monitor's notification that
- * carries an event sets its last line there (taskEvent, BgEvents). */
-export function scanBackground(r: Rec, open: Map<string, string>,
-  info: BgInfo | null = null, ended: BgEnded | null = null,
-  events: BgEvents | null = null): void {
+ * - `message`: a record of assistant message `msg`, which lets go of every
+ *   call another message made;
+ * - `call`: a Bash or Monitor call;
+ * - `open`: a result handing back a task's id, with the record's stamp and
+ *   its tool results as [tool-use id, output file it names];
+ * - `answered`: a tool result, which lets its call go;
+ * - `output`: a notification naming a task's output file;
+ * - `event`: a notification carrying an event, its last line;
+ * - `close`: the end of a task, with the record's stamp and the exit code
+ *   its notification gives. */
+export type BgEvent =
+  | { readonly kind: "message"; readonly msg: string }
+  | { readonly kind: "call"; readonly id: string; readonly msg: string;
+    readonly label: string; readonly command: string }
+  | { readonly kind: "open"; readonly id: string; readonly task: BgKind;
+    readonly at: number | null;
+    readonly results: readonly (readonly [string, string])[] }
+  | { readonly kind: "answered"; readonly id: string }
+  | { readonly kind: "output"; readonly id: string; readonly output: string }
+  | { readonly kind: "event"; readonly id: string; readonly line: string }
+  | { readonly kind: "close"; readonly id: string;
+    readonly at: number | null; readonly exit: number | null };
+
+/** The events record `r` makes of a thread's background tasks (BgEvent).
+ *
+ * A task opens on the tool result that hands back its id —
+ * `backgroundTaskId` for a Bash run in the background, `taskId` beside
+ * `timeoutMs` for a Monitor.  It closes on a `<task-notification>` for
+ * that id that carries a `<status>`, or says a Monitor expired
+ * (MONITOR_EXPIRED), which carries none, or on the thread ending it
+ * itself: TaskStop's result, or TaskOutput reading it finished.  Its label
+ * and command are its call's (backgroundLabel, backgroundCommand).  Its
+ * output file is the one a Bash call's result names (backgroundOutput), or
+ * else the `<output-file>` of the first `<task-notification>` for it that
+ * names one, as each of a Monitor's does. */
+export function backgroundEvents(r: Rec): BgEvent[] {
+  const out: BgEvent[] = [];
+  const id = pyDig(r, "message", "id");
+  const msg = pyGet(r, "type") === "assistant" && typeof id === "string"
+    ? id : "";
+  if (msg) out.push({ kind: "message", msg });
   const content = pyDig(r, "message", "content");
-  const calls: [string, string][] = [];
-  if (info && Array.isArray(content)) {
+  const results: [string, string][] = [];
+  if (Array.isArray(content)) {
     for (const b of content) {
       if (!isDict(b)) continue;
       const type = pyGet(b, "type");
       if (type === "tool_use" && BG_TOOLS.has(pyGet(b, "name")) &&
         pyTruthy(pyGet(b, "id"))) {
         const input = pyGet(b, "input");
-        info.set(printableText(pyGet(b, "id")),
-          [backgroundLabel(input), null, backgroundCommand(input), ""]);
+        out.push({ kind: "call", id: printableText(pyGet(b, "id")), msg,
+          label: backgroundLabel(input), command: backgroundCommand(input) });
       } else if (type === "tool_result" &&
         pyTruthy(pyGet(b, "tool_use_id"))) {
-        calls.push([printableText(pyGet(b, "tool_use_id")),
+        results.push([printableText(pyGet(b, "tool_use_id")),
           backgroundOutput(b)]);
       }
     }
   }
-  const call = (c: string): boolean => info!.has(c) && !open.has(c);
-  const opened = (id: string, kind: string): void => {
-    if (info) {
-      const c = calls.find(([k]) => call(k));
-      const got = c === undefined ? undefined : info.get(c[0])!;
-      info.set(id, [got?.[0] ?? "",
-        tsEpoch(pyOr(pyGet(r, "timestamp"), "")), got?.[2] ?? "",
-        c?.[1] ?? ""]);
-    }
-    open.set(id, kind);
-  };
-  const closed = (id: string, exit: number | null = null): void => {
-    const end = tsEpoch(pyOr(pyGet(r, "timestamp"), ""));
-    if (ended && open.has(id) && end !== null) {
-      const got = info?.get(id);
-      const last = events?.get(id) ?? "";
-      ended.delete(id);
-      ended.set(id, { id, kind: open.get(id)!, label: got?.[0] ?? "",
-        start: got?.[1] ?? null, command: got?.[2] ?? "",
-        output: got?.[3] ?? "", end, ...exit === null ? {} : { exit },
-        ...last ? { last } : {} });
-      for (const k of [...ended.keys()].slice(0, -BG_ENDED_KEEP)) {
-        ended.delete(k);
-      }
-    }
-    open.delete(id);
-    info?.delete(id);
-    events?.delete(id);
-  };
+  const at = tsEpoch(pyOr(pyGet(r, "timestamp"), ""));
   const res = pyGet(r, "toolUseResult");
   if (isDict(res)) {
     if (pyTruthy(pyGet(res, "backgroundTaskId"))) {
-      opened(printableText(pyGet(res, "backgroundTaskId")), "bash");
+      out.push({ kind: "open", id: printableText(pyGet(res,
+        "backgroundTaskId")), task: "bash", at, results });
     } else if (pyTruthy(pyGet(res, "taskId")) && pyHas(res, "timeoutMs")) {
-      opened(printableText(pyGet(res, "taskId")), "monitor");
+      out.push({ kind: "open", id: printableText(pyGet(res, "taskId")),
+        task: "monitor", at, results });
     } else if (pyTruthy(pyGet(res, "task_id")) && pyHas(res, "message")) {
-      closed(printableText(pyGet(res, "task_id")));
+      out.push({ kind: "close", id: printableText(pyGet(res, "task_id")), at,
+        exit: null });
     }
     const task = pyGet(res, "task");
     if (isDict(task) && TASK_ENDED.has(pyGet(task, "status"))) {
-      closed(printableText(pyOr(pyGet(task, "task_id"), "")));
+      out.push({ kind: "close",
+        id: printableText(pyOr(pyGet(task, "task_id"), "")), at, exit: null });
     }
   }
-  if (info) {
-    for (const [c] of calls) if (call(c)) info.delete(c);
-  }
+  for (const [c] of results) out.push({ kind: "answered", id: c });
   const text = notificationText(r);
   const m = text ? TASK_ID.exec(text) : null;
   if (m) {
-    const id = stripSpace(m[1]);
-    const got = open.has(id) ? info?.get(id) : undefined;
-    const out = TASK_OUTPUT.exec(text);
-    if (got && !got[3] && out) got[3] = stripSpace(out[1]);
-    const event = events && open.get(id) === "monitor" ? taskEvent(text) : "";
-    if (event) events!.set(id, event);
+    const task = stripSpace(m[1]);
+    const file = TASK_OUTPUT.exec(text);
+    if (file) {
+      out.push({ kind: "output", id: task, output: stripSpace(file[1]) });
+    }
+    const line = taskEvent(text);
+    if (line) out.push({ kind: "event", id: task, line });
     if (text.includes("<status>") || text.includes(MONITOR_EXPIRED)) {
-      closed(id, taskExit(text));
+      out.push({ kind: "close", id: task, at, exit: taskExit(text) });
     }
   }
+  return out;
+}
+
+/** `tasks` moved on by event `e` (BgEntry's diagram).
+ *
+ * A call lives until its result, or until a record of another assistant
+ * message: the API takes no request until every tool_use of the last
+ * answer has its tool_result, so a call still waiting then was cut off (an
+ * interrupt, a crash) and its result never comes.  A task's result takes
+ * the label and command of the first call its record answers.  Only an
+ * open task takes an output file, where it has none, and an event, where
+ * it is a Monitor; only an open task closes, and a closed one is dropped
+ * once BG_ENDED_KEEP others closed after it.  A task opened again after it
+ * closed is open alone, after every task opened before it. */
+export function bgStep(tasks: BgTasks, e: BgEvent): void {
+  switch (e.kind) {
+    case "message":
+      for (const [k, t] of tasks) {
+        if (t.phase === "call" && t.msg !== e.msg) tasks.delete(k);
+      }
+      return;
+    case "call": {
+      const got = tasks.get(e.id);
+      if (got === undefined || got.phase === "call") {
+        tasks.set(e.id, { phase: "call", msg: e.msg, label: e.label,
+          command: e.command });
+      }
+      return;
+    }
+    case "open": {
+      const via = e.results.find(([k]) => tasks.get(k)?.phase === "call");
+      const call = via === undefined ? undefined : tasks.get(via[0]);
+      const got = tasks.get(e.id);
+      const run: BgEntry = { phase: "open", kind: e.task,
+        label: call?.label ?? "", start: e.at, command: call?.command ?? "",
+        output: via?.[1] ?? "", last: got?.phase === "open" ? got.last : "" };
+      switch (got?.phase) {
+        case undefined:
+        case "call":
+        case "open":
+          tasks.set(e.id, run);
+          return;
+        case "closed":
+          tasks.delete(e.id);
+          tasks.set(e.id, run);
+          return;
+      }
+      const unknown: never = got;
+      throw new Error(`unknown entry ${JSON.stringify(unknown)}`);
+    }
+    case "answered":
+      if (tasks.get(e.id)?.phase === "call") tasks.delete(e.id);
+      return;
+    case "output": {
+      const got = tasks.get(e.id);
+      if (got?.phase === "open" && !got.output) {
+        tasks.set(e.id, { ...got, output: e.output });
+      }
+      return;
+    }
+    case "event": {
+      const got = tasks.get(e.id);
+      if (got?.phase === "open" && got.kind === "monitor") {
+        tasks.set(e.id, { ...got, last: e.line });
+      }
+      return;
+    }
+    case "close": {
+      const got = tasks.get(e.id);
+      if (got?.phase !== "open") return;
+      tasks.delete(e.id);
+      if (e.at === null) return;
+      tasks.set(e.id, { ...got, phase: "closed", end: e.at, exit: e.exit });
+      const closed = [...tasks.keys()]
+        .filter((k) => tasks.get(k)!.phase === "closed");
+      for (const k of closed.slice(0, -BG_ENDED_KEEP)) tasks.delete(k);
+      return;
+    }
+  }
+  const unknown: never = e;
+  throw new Error(`unknown event ${JSON.stringify(unknown)}`);
+}
+
+/** Fold one record into `tasks`, the background tasks a thread started
+ * (BgTasks): backgroundEvents, each through bgStep. */
+export function scanBackground(r: Rec, tasks: BgTasks): void {
+  for (const e of backgroundEvents(r)) bgStep(tasks, e);
 }
 
 /** Fold one main-transcript record into `ends`, {agent id: the epoch of the
@@ -1761,9 +1875,9 @@ export function _readAgentBytes(data: Uint8Array): AgentReading {
  * folded, at a line's end.  agent_fold.ts saves it as text.  Besides what
  * agentRecordsOf reads, it keeps what the agent panel reads
  * (agentUsageOf): the compactions, the last stamp, the API-error flag,
- * the cwd, the block count, the background tasks and the effort of the
- * last request it bills; and what the band's tree reads, the background
- * tasks' labels, starts, commands and output files (`bgInfo`).  `keys`
+ * the cwd, the block count, the open background tasks and the effort of
+ * the last request it bills; and what the band's tree reads, the
+ * background tasks open and closed (`bg`).  `keys`
  * is the request ids in `recs`, for that effort; it is not saved, and is
  * rebuilt on a load. */
 export interface AgentFold {
@@ -1784,12 +1898,7 @@ export interface AgentFold {
   apiError: boolean;
   cwd: string;
   blocks: number;
-  readonly background: Map<string, string>;
-  readonly bgInfo: BgInfo;
-  /** scanBackground's closed tasks; never saved. */
-  readonly bgEnded?: BgEnded;
-  /** scanBackground's Monitors' latest events; never saved. */
-  readonly bgEvents?: BgEvents;
+  readonly bg: BgTasks;
   effort: unknown;
   readonly keys: Set<unknown>;
 }
@@ -1799,8 +1908,7 @@ export function newAgentFold(): AgentFold {
     work: [], pending: new Map(), tools: [], waiting: [], recs: [],
     wrote: new Set(), added: 0, removed: 0, pos: 0, compactions: 0,
     lastSeen: null, apiError: false, cwd: "", blocks: 0,
-    background: new Map(), bgInfo: new Map(), bgEnded: new Map(),
-    bgEvents: new Map(), effort: "", keys: new Set() };
+    bg: new Map(), effort: "", keys: new Set() };
 }
 
 /** A copy of `fold` that folds on apart from it. */
@@ -1811,9 +1919,7 @@ export function copyAgentFold(fold: AgentFold): AgentFold {
   work: fold.work.slice(), pending: new Map(fold.pending),
   tools: fold.tools.slice(), waiting: fold.waiting.slice(),
   recs: fold.recs.slice(), wrote: new Set(fold.wrote),
-  background: new Map(fold.background), bgInfo: copyBgInfo(fold.bgInfo),
-  bgEnded: new Map(fold.bgEnded ?? []),
-  bgEvents: new Map(fold.bgEvents ?? []), keys: new Set(fold.keys) };
+  bg: new Map(fold.bg), keys: new Set(fold.keys) };
 }
 
 /** Fold `data`, the file's bytes from `fold.pos` on, into `fold`.  Short
@@ -1856,8 +1962,7 @@ export function foldAgentRecord(fold: AgentFold, length: number,
   liveEta(r, fold.etaState);
   agentSpan(r, fold.spanState, fold.work);
   scanToolSpans(r, fold.pending, fold.tools, fold.waiting);
-  scanBackground(r, fold.background, fold.bgInfo, fold.bgEnded ?? null,
-    fold.bgEvents ?? null);
+  scanBackground(r, fold.bg);
   const [a, d] = diffLines(r, fold.wrote);
   fold.added += a;
   fold.removed += d;
@@ -2269,14 +2374,8 @@ export interface TranscriptFold {
   etaState: EtaState;
   queued: number;
   compactions: number;
-  background: Map<string, string>;
-  /** scanBackground's labels, starts, commands and output files, for the
-   * band's tree. */
-  bgInfo: BgInfo;
-  /** scanBackground's closed tasks; never saved. */
-  bgEnded?: BgEnded;
-  /** scanBackground's Monitors' latest events; never saved. */
-  bgEvents?: BgEvents;
+  /** scanBackground's, for the counts and the band's tree. */
+  bg: BgTasks;
   idleAt: number;
   lastSeen: number;
   /** The turn opened last, for its promptId alone. */
@@ -2302,8 +2401,7 @@ export function newTranscriptFold(): TranscriptFold {
     firstCtx: 0, ctxEst: false, userTs: "", userText: "", asstTs: "",
     asstText: "", spans: [], tools: [], blocked: [], pending: new Map(),
     first: null, openAt: null, prev: null, etaState: newEtaState(),
-    queued: 0, compactions: 0, background: new Map(), bgInfo: new Map(),
-    bgEnded: new Map(), bgEvents: new Map(), idleAt: 0.0,
+    queued: 0, compactions: 0, bg: new Map(), idleAt: 0.0,
     lastSeen: 0.0, opened: { pid: "", tidx: null }, wrote: new Set(),
     added: 0, removed: 0, ends: new Map(), gate: newTurnGate(), title: "",
     agentName: "", color: "" };
@@ -2326,9 +2424,7 @@ export function copyTranscriptFold(f: TranscriptFold): TranscriptFold {
     blocked: f.blocked.slice(), pending: new Map(f.pending),
     etaState: [f.etaState[0].slice(), f.etaState[1], f.etaState[2],
       f.etaState[3]],
-    background: new Map(f.background), bgInfo: copyBgInfo(f.bgInfo),
-    bgEnded: new Map(f.bgEnded ?? []), bgEvents: new Map(f.bgEvents ?? []),
-    opened: { ...f.opened },
+    bg: new Map(f.bg), opened: { ...f.opened },
     wrote: new Set(f.wrote), ends: new Map(f.ends),
     gate: [f.gate[0], f.gate[1], f.gate[2], f.gate[3]] };
 }
@@ -2507,8 +2603,7 @@ function foldClock(f: TranscriptFold, r: Rec, opens: boolean): void {
   _stampTurnId(f.opened, r);
   if (pyGet(r, "isSidechain") !== true) {
     liveEta(r, f.etaState, opens);
-    scanBackground(r, f.background, f.bgInfo, f.bgEnded ?? null,
-      f.bgEvents ?? null);
+    scanBackground(r, f.bg);
   }
   const t = tsEpoch(pyOr(pyGet(r, "timestamp"), ""));
   if (t === null) return;
@@ -2579,7 +2674,7 @@ export function transcriptFinish(f: TranscriptFold,
   const [busy, tool, blocked_s] = threadClock(spans, tools, blocked);
   const min = (xs: number[]) => xs.reduce((a, b) => firstMin([a, b]));
   const etaState = f.etaState;
-  const background = f.background;
+  const background = openKinds(f.bg).map(([, k]) => k);
   const first = f.first;
   const { ctx, userTs: user_ts, userText: user_text, asstTs: asst_ts,
     asstText: asst_text } = f;
@@ -2607,8 +2702,8 @@ export function transcriptFinish(f: TranscriptFold,
     agent_etas: [...agent_etas],
     queued: f.queued,
     compactions: f.compactions,
-    shells: [...background.values()].filter((k) => k === "bash").length,
-    monitors: [...background.values()].filter((k) => k === "monitor").length,
+    shells: background.filter((k) => k === "bash").length,
+    monitors: background.filter((k) => k === "monitor").length,
     tool_at: now !== null && running.length ? min(running) : 0.0,
     wait_at: now !== null && waits.length ? min(waits) : 0.0,
     idle_at: now !== null ? f.idleAt : 0.0,

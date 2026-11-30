@@ -8,7 +8,7 @@
 // Pure: the reads are the hooks' (hooks/subagents.ts), and `now` comes in.
 import {
   W_CACHE_READ, W_CACHE_WRITE, _usd, closeAgentSpan, ETA_LINE,
-  backgroundTasks, endedTasks, openToolSpans, threadClock,
+  backgroundTasks, endedTasks, openKinds, openToolSpans, threadClock,
 } from "./claude_records.ts";
 import type { AgentFold, BgTask, Span } from "./claude_records.ts";
 import { _naiveTimestamp, _windowStarts } from "./claude_calib.ts";
@@ -63,7 +63,7 @@ export function agentUsageOf(fold: AgentFold): Dict {
     eta, work, open_at: openAt, tools: fold.tools.slice(),
     waiting: fold.waiting.slice(),
     pending: [...fold.pending.values()].map(([t, n]) => [t, n]),
-    background: [...fold.background.entries()],
+    background: openKinds(fold.bg),
     compactions: fold.compactions, last_seen: fold.lastSeen,
     api_error: fold.apiError, cwd: fold.cwd, blocks: fold.blocks,
     model_s: null, tool_s: 0.0, inbox: 0, ctx_window: 0, branch: "",
@@ -256,11 +256,11 @@ export function treeTasks(agents: readonly AgentInput[], now: number,
     if (!meta.parentAgentId && a.listed?.parentId) {
       meta.parentAgentId = a.listed.parentId;
     }
-    const gone = endedTasks(a.fold?.bgEnded);
+    const gone = a.fold ? endedTasks(a.fold.bg) : [];
     return { task, usage: filled, meta,
       shares: agentShares(filled, calib, snap), progress: a.progress,
-      bgTasks: a.fold ? backgroundTasks(a.fold.background, a.fold.bgInfo,
-        a.fold.bgEvents) : [], ...gone.length ? { bgEnded: gone } : {} };
+      bgTasks: a.fold ? backgroundTasks(a.fold.bg) : [],
+      ...gone.length ? { bgEnded: gone } : {} };
   });
 }
 

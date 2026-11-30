@@ -396,12 +396,11 @@ export function lingers(end: number | null | undefined, now: number,
 
 /** The background rows a thread draws at `now`: its open tasks `open`,
  * and those of its closed tasks `gone` that still linger (lingers), each
- * where it stood, in the order they opened. */
+ * where it stood, in the order they opened.  No task is both: a thread's
+ * BgTasks holds each id in one phase. */
 export function bgRows(open: readonly BgTask[], gone: readonly BgTask[],
   now: number, linger: number): readonly BgTask[] {
-  const ids = new Set(open.map((b) => b.id));
-  const still = gone.filter((b) => !ids.has(b.id) &&
-    lingers(b.end, now, linger));
+  const still = gone.filter((b) => lingers(b.end, now, linger));
   if (!still.length) return open;
   const at = (b: BgTask): number => b.start ?? Infinity;
   return [...open, ...still].sort((x, y) =>
