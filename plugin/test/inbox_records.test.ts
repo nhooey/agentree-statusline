@@ -212,7 +212,7 @@ const encoder = new TextEncoder();
  * Each save of the fold is kept in `saves`. */
 class Fake {
   files = new Map<string, File>();
-  now = 1_800_000_000_000;
+  now = lastMtime + 1;
   writeFails = false;
   saves: [string, string][] = [];
   clock = { now: async () => this.now };
