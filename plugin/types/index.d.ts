@@ -49,7 +49,8 @@ declare module 'claude-code' {
        * at, moved each second between reads; 0 before the first. */
       now: number;
       /** Whether the band still draws a done turn's 🎤 and 🎮 rows, until
-       * just after its receipt is stamped. */
+       * just after its receipt is stamped: written from the main turn's
+       * state (src/main_turn.ts, rowsHeld), so the drawings draw again. */
       held: boolean;
       /** Bumped by each read of the configuration files that changes the
        * options, so every drawing draws again with them. */

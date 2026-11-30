@@ -57,6 +57,8 @@ import {
 } from '../src/receipt.ts'
 import type { TurnEnd } from '../src/receipt.ts'
 import type { Options, Place } from '../src/options_spec.ts'
+import { IDLE, rowsHeld, running, step } from '../src/main_turn.ts'
+import type { MainEffect, MainEvent, MainTurn } from '../src/main_turn.ts'
 import { messageBlock, messageSpans, taskOf } from '../src/agent_message.ts'
 import { sha256Hex } from '../src/sha256.ts'
 import type { Dict } from '../src/py.ts'
@@ -96,6 +98,8 @@ const answered = atom(
   { plugin: 'agentree-statusline', key: 'answered' } as const, 0)
 const clockNow = atom(
   { plugin: 'agentree-statusline', key: 'now' } as const, 0)
+// Whether the main turn holds a done turn's rows (rowsHeld), written from
+// `mainTurn` (showHold) so the drawings that read it draw again.
 const held = atom(
   { plugin: 'agentree-statusline', key: 'held' } as const, false)
 // Bumped by each read of the configuration files that changes the
@@ -226,11 +230,10 @@ async function trial($: $, what: string, shape: Dict): Promise<void> {
 
 let refreshing: Promise<void> | null = null
 let again = false
-// When the last read finished and how long it took, in ms, and whether a
-// main-thread turn runs: the tick's pace.
+// When the last read finished and how long it took, in ms: with whether a
+// main-thread turn runs, the tick's pace.
 let readAt = 0
 let readMs = 0
-let turnRunning = false
 // When the last slow read's toast was shown, in ms.
 let toastAt = 0
 
@@ -250,16 +253,31 @@ async function slow($: $, ms: number, used: string): Promise<void> {
     $.ui.toast(text)
   }
 }
-// The prompt a turn opened with, until the transcript holds its record:
-// its text, which the start line is filed under, and the tag that stood
-// before it, which the new one must differ from.
-let pending: { text: string; before: unknown; filed?: string } | null =
-  null
-// The promptId the running turn opened with, once a document showed its
-// record (fileStart); "" until then.  The receipt bills this turn: read
-// after turn.complete instead, the newest prompt can be one written as the
-// turn ended, a task notification's.
-let opened = ''
+// The main thread's turn (main_turn.ts): whether one runs, how far a read
+// has found the prompt it opened with, and the hold on its rows once it
+// ends.  The receipt bills the prompt a read found while the turn ran:
+// read after turn.complete instead, the newest prompt can be one written
+// as the turn ended, a task notification's.
+let mainTurn: MainTurn = IDLE
+
+/** `mainTurn` moved by `event`, and what the step asks done. */
+function move(event: MainEvent): readonly MainEffect[] {
+  const { state, effects } = step(mainTurn, event)
+  mainTurn = state
+  return effects
+}
+
+/** `held`, the drawings' trigger, written as `mainTurn` has it. */
+const showHold = ($: $) => update($, held, () => rowsHeld(mainTurn))
+
+/** Whether the band keeps a done turn's rows: `mainTurn`'s, `held` read
+ * so a drawing draws again as it changes.  Its value is not what counts: a
+ * session switched to keeps in its own `held` what it last had, and the
+ * drawing that finds the switch may write nothing to set it right. */
+async function heldNow($: $): Promise<boolean> {
+  await read($, held)
+  return rowsHeld(mainTurn)
+}
 
 /** Reads the status document afresh; the write redraws the band.  One at
  * a time: a call while one runs asks for one more after it. */
@@ -404,36 +422,31 @@ function keepFolds($: $): Promise<void> {
   return write
 }
 
-/** The start line, once a document shows the pending prompt's record:
- * filed under the prompt's text for its UserMessage to find.  A record
- * with no turn index is filed and the prompt kept pending, so a later
- * record that has one files over it: a task notification queued while
+/** The start line, once a document shows the running turn's prompt's
+ * record: filed under the prompt's text for its UserMessage to find.  A
+ * record with no turn index files it tentatively, so a later record that
+ * has one files over it (main_turn.ts): a task notification queued while
  * idle is written just before the prompt that opens the turn, with no
  * turnPosition of its own, and the turn bills the prompt.  Filed for good,
  * the notification's record would give the tag an id with no #, and the
  * receipt would wait on that id while the turn bills the prompt's. */
 async function fileStart($: $, doc: Dict): Promise<void> {
   const tr = doc.transcript as Dict | undefined
-  if (!pending || !tr?.prompt_id || tr.prompt_id === pending.before) return
-  if (typeof tr.prompt_id !== 'string' || tr.prompt_id === pending.filed) {
-    return
+  const effects = move({ kind: 'read', promptId: tr?.prompt_id,
+    turnIndex: tr?.turn_index })
+  for (const f of effects) {
+    if (f.kind !== 'file') continue
+    // Filed whether or not the tag lines are drawn: the UserMessage that
+    // draws it asks the options (tagsShown), so a change shows or hides
+    // it.  The account's windows are this document's, read as the turn
+    // starts, and drawn under the hide paths as they stand now, as the
+    // receipt's are as it is stamped.  refresh reads a document only under
+    // options.
+    const o = options()
+    const spans = o === null ? [] : startTag(await settingsOf($, o), doc,
+      o.hide)
+    if (spans.length) await remember($, 'starts', startKey(f.text), spans)
   }
-  opened = tr.prompt_id
-  // Filed whether or not the tag lines are drawn: the UserMessage that
-  // draws it asks the options (tagsShown), so a change shows or hides it.
-  // The account's windows are this document's, read as the turn starts,
-  // and drawn under the hide paths as they stand now, as the receipt's are
-  // as it is stamped.  refresh reads a document only under options.
-  const o = options()
-  const spans = o === null ? [] : startTag(await settingsOf($, o), doc,
-    o.hide)
-  const text = pending.text
-  if (tr.turn_index === null || tr.turn_index === undefined) {
-    pending = { ...pending, filed: tr.prompt_id }
-  } else {
-    pending = null
-  }
-  if (spans.length) await remember($, 'starts', startKey(text), spans)
 }
 
 // Reads the figures again every tickMs while idle, and every
@@ -453,7 +466,7 @@ async function tick($: $, mine: number) {
       configAt = now
       await reconfigure($).catch((err) => log($, 'config', err))
     }
-    const pace = turnRunning
+    const pace = running(mainTurn)
       ? Math.max(CONFIG.tickRunningMs, CONFIG.readSpacing * readMs)
       : CONFIG.tickMs
     if ((await $.clock.now()) - readAt >= pace) await refresh($)
@@ -528,9 +541,7 @@ function forgetSession(): void {
   stKey = ''
   readAt = 0
   readMs = 0
-  turnRunning = false
-  pending = null
-  opened = ''
+  move({ kind: 'switch' })
   permissionMode = undefined
   hintMode = undefined
   modeless.clear()
@@ -937,7 +948,7 @@ function pressLine(ui: any, $: $, spans: readonly Span[], key: string):
  * indented that much.  So every mark stands on one column. */
 async function bandNow($: $, isWorking: boolean, place: Place):
   Promise<{ scope: string; spans: Span[] }[]> {
-  const running = isWorking || await read($, held)
+  const running = isWorking || await heldNow($)
   const b = await bandBasis($, running, place)
   if (b === null) return []
   const { o, st, opts } = b
@@ -1140,11 +1151,10 @@ export const register: Register = on => {
       agentsChanged()
       return result
     }
-    turnRunning = true
-    await update($, held, () => false)
     const tr = (await read($, status))?.transcript as Dict | undefined
-    pending = { text: e.text, before: tr?.prompt_id ?? '' }
-    opened = ''
+    move({ kind: 'start', text: e.text,
+      before: typeof tr?.prompt_id === 'string' ? tr.prompt_id : '' })
+    await showHold($)
     void refresh($).catch((err) => log($, 'refresh', err))
     return result
   })
@@ -1164,33 +1174,34 @@ export const register: Register = on => {
       reason: e.reason ?? null, aborted: e.isAborted ?? null,
       usage: e.usage !== undefined, durationMs: e.durationMs ?? null })
       .catch(() => {})
-    if (!e.agentId) {
-      turnRunning = false
-      // The band keeps the turn's 🎤 and 🎮 until its receipt is stamped,
-      // and a second more, so the two lines are never missing from both.
-      await update($, held, () => true)
-    }
     if (e.agentId) {
       agentsChanged()
       void refresh($).catch((err) => log($, 'refresh', err))
       return result
     }
-    const seen = opened
-    opened = ''
-    void (async () => {
-      await refresh($)
-      const tr = (await read($, status))?.transcript as Dict | undefined
-      const prompt = seen ||
-        (typeof tr?.prompt_id === 'string' ? tr.prompt_id : '')
-      await stamp($, e.durationMs, prompt,
-        { reason: e.isAborted ? 'aborted' : e.reason,
-          usage: e.usage !== undefined })
-    })()
-      .catch((err) => log($, 'no receipt', err))
-      .finally(async () => {
-        await $.clock.sleep(CONFIG.receiptHoldMs)
-        await update($, held, () => false)
-      })
+    // The band keeps the turn's 🎤 and 🎮 until its receipt is stamped,
+    // and a second more, so the two lines are never missing from both.
+    // The hold ends only by this turn's timer, never an earlier turn's.
+    const effects = move({ kind: 'complete' })
+    await showHold($)
+    for (const f of effects) {
+      if (f.kind !== 'stamp') continue
+      void (async () => {
+        await refresh($)
+        const tr = (await read($, status))?.transcript as Dict | undefined
+        const prompt = f.prompt ||
+          (typeof tr?.prompt_id === 'string' ? tr.prompt_id : '')
+        await stamp($, e.durationMs, prompt,
+          { reason: e.isAborted ? 'aborted' : e.reason,
+            usage: e.usage !== undefined })
+      })()
+        .catch((err) => log($, 'no receipt', err))
+        .finally(async () => {
+          await $.clock.sleep(CONFIG.receiptHoldMs)
+          move({ kind: 'holdEnded', hold: f.hold })
+          await showHold($)
+        })
+    }
     return result
   })
 
@@ -1345,7 +1356,7 @@ export const register: Register = on => {
       const seen = bandViews.get(e.surface)
       let hide = false
       if (o?.agentPanelDedupe && !e.props.isHidden && seen?.shown) {
-        const b = await bandBasis($, seen.working || await read($, held),
+        const b = await bandBasis($, seen.working || await heldNow($),
           'above')
         hide = b !== null && panelHidden(seen,
           treeAgentIds(b.st, b.doc, b.o.hide, b.opts), e.requestId)
@@ -1463,7 +1474,7 @@ export const register: Register = on => {
       const cols = bandCols || (e.viewport?.columns ?? 80)
       const fig = at(doc as Dict, await read($, clockNow))
       // The 💳 account, where rows.account.live draws it now.
-      const running = e.props.isWorking || await read($, held)
+      const running = e.props.isWorking || await heldNow($)
       const accounted = accountedIn(o, running)
       const text = accounted && o.accountPlace === 'tail' ? footerTail(st, fig,
         accountHide(o.hide, o.weeklyWindows), e.props.hint, cols, mode,
