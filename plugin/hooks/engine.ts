@@ -288,7 +288,9 @@ export async function timed<T>($: $, name: string, f: () => Promise<T>): Promise
 /** How many paths one `rm` is handed. */
 export const RM_AT_ONCE = 500
 
-const AGENT_NAME = /^agent-[\s\S]*\.jsonl$/
+export const AGENT_NAME = /^agent-[\s\S]*\.jsonl$/
+/** An agent's meta file, `agent-<id>.meta.json`, beside its transcript. */
+export const AGENT_META_NAME = /^agent-(.+)\.meta\.json$/
 
 export type Listed = { path: string; size: number; mtimeMs: number }
 
@@ -301,15 +303,19 @@ export async function listDir($: $, dir: string) {
   }
 }
 
-/** Every agent transcript under `dir`, at any depth, hidden names skipped:
- * the walk agentFiles and projectFiles both make. */
-export async function agentWalk($: $, dir: string, out: Listed[]): Promise<void> {
+/** Every agent transcript under `dir`, at any depth, hidden names skipped,
+ * and into `metas`, where given, every agent's meta file: the walk
+ * agentFiles and projectFiles both make. */
+export async function agentWalk($: $, dir: string, out: Listed[],
+  metas?: Listed[]): Promise<void> {
   for (const e of await listDir($, dir)) {
     if (e.name.startsWith('.')) continue
     const p = joinPath(dir, e.name)
-    if (e.kind === 'dir') await agentWalk($, p, out)
+    if (e.kind === 'dir') await agentWalk($, p, out, metas)
     else if (AGENT_NAME.test(e.name)) {
       out.push({ path: p, size: e.size, mtimeMs: e.mtimeMs })
+    } else if (metas && e.kind === 'file' && AGENT_META_NAME.test(e.name)) {
+      metas.push({ path: p, size: e.size, mtimeMs: e.mtimeMs })
     }
   }
 }
