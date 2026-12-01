@@ -433,20 +433,27 @@ function keepFolds($: $): Promise<void> {
  * receipt would wait on that id while the turn bills the prompt's. */
 async function fileStart($: $, doc: Dict): Promise<void> {
   const tr = doc.transcript as Dict | undefined
-  const effects = move({ kind: 'read', promptId: tr?.prompt_id,
-    turnIndex: tr?.turn_index })
-  for (const f of effects) {
-    if (f.kind !== 'file') continue
-    // Filed whether or not the tag lines are drawn: the UserMessage that
-    // draws it asks the options (tagsShown), so a change shows or hides
-    // it.  The account's windows are this document's, read as the turn
-    // starts, and drawn under the hide paths as they stand now, as the
-    // receipt's are as it is stamped.  refresh reads a document only under
-    // options.
-    const o = options()
-    const spans = o === null ? [] : startTag(await settingsOf($, o), doc,
-      o.hide)
-    if (spans.length) await remember($, 'starts', startKey(f.text), spans)
+  const read: MainEvent = { kind: 'read', promptId: tr?.prompt_id,
+    turnIndex: tr?.turn_index }
+  const ahead = step(mainTurn, read)
+  if (ahead.state === mainTurn) return
+  if (!ahead.effects.some((f) => f.kind === 'file')) {
+    move(read)
+    return
+  }
+  // Filed whether or not the tag lines are drawn: the UserMessage that
+  // draws it asks the options (tagsShown), so a change shows or hides it.
+  // The account's windows are this document's, read as the turn starts,
+  // and drawn under the hide paths as they stand now, as the receipt's are
+  // as it is stamped.  refresh reads a document only under options.  A
+  // read that files moves the turn only once the spans are drawn, so one
+  // that throws leaves the line for the next read to file.
+  const o = options()
+  const spans = o === null ? [] : startTag(await settingsOf($, o), doc,
+    o.hide)
+  for (const f of move(read)) {
+    if (f.kind !== 'file' || !spans.length) continue
+    await remember($, 'starts', startKey(f.text), spans)
   }
 }
 
@@ -457,11 +464,9 @@ async function fileStart($: $, doc: Dict): Promise<void> {
 // configuration files too, a stat of each, and reads them again where one
 // has changed or the session's root has moved (reconfigure): the engine
 // has no file-watch event for a plugin.
-async function tick($: $, mine: number) {
-  let configAt = await $.clock.now()
-  while ((await read($, generation)) === mine) {
-    await $.clock.sleep(CONFIG.clockMs)
-    if ((await read($, generation)) !== mine) return
+async function tick($: $, loop: Loop) {
+  let configAt = loop.at
+  await each($, loop, 'tick', async () => {
     const now = await $.clock.now()
     if (now - configAt >= CONFIG.tickMs) {
       configAt = now
@@ -471,18 +476,31 @@ async function tick($: $, mine: number) {
       ? Math.max(CONFIG.tickRunningMs, CONFIG.readSpacing * readMs)
       : CONFIG.tickMs
     if ((await $.clock.now()) - readAt >= pace) await refresh($)
-  }
+  })
 }
 
 // Moves the time the band draws at every clockMs, so its clocks run
 // between reads; the figures wait for the next read.
-async function clock($: $, mine: number) {
-  while ((await read($, generation)) === mine) {
-    await $.clock.sleep(CONFIG.clockMs)
-    if ((await read($, generation)) !== mine) return
+async function clock($: $, loop: Loop) {
+  await each($, loop, 'clock', async () => {
     const ms = await $.clock.now()
     await update($, clockNow, () => ms / 1000)
     await noteDrawing($, ms).catch((err) => log($, 'drawing', err))
+  })
+}
+
+/** Runs `body` each clockMs while `loop` goes on (current); `alive` holds
+ * the loop's start under its kind until it ends, however it ends. */
+async function each($: $, loop: Loop, kind: LoopKind,
+  body: () => Promise<void>) {
+  try {
+    while (await current($, loop)) {
+      await nap($, CONFIG.clockMs)
+      if (!await current($, loop)) return
+      await body()
+    }
+  } finally {
+    if (alive[kind] === loop.run) alive[kind] = null
   }
 }
 
@@ -494,43 +512,161 @@ function at(doc: Dict, now: number): Dict {
   return clock && now > then ? { ...doc, clock: { ...clock, now } } : doc
 }
 
-// The session this load of the module last started its tick for.
+// The session this load of the module last started its tick for, set
+// once the start has written its generation.
 let startedFor: string | null = null
+// The starts, one at a time, so that two never both start one session.
+let starting: Promise<void> = Promise.resolve()
+// The render hook that asked for a start (askStart), until one is made.
+let startDue: string | null = null
+// How many starts this load has made, which numbers each start's loops,
+// and, by kind, the start whose loop of that kind still runs.
+let runs = 0
+type LoopKind = 'tick' | 'clock'
+const alive: Record<LoopKind, number | null> = { tick: null, clock: null }
+// The starts that failed in a row for one session, and when, in ms, the
+// tick or a drawing may next try one.
+let failing: { session: string; failures: number; retryAt: number } |
+  null = null
+// The waker of each nap under way, which askStart calls.
+const napping = new Set<() => void>()
+
+/** One start's loop: the start's number in `runs`, the generation it
+ * wrote to `$.state`, and when it began, in ms. */
+type Loop = { readonly run: number; readonly mine: number;
+  readonly at: number }
+
+/** When, in ms, the tick may next try to start session `id`: 0 where its
+ * last start did not fail. */
+function retryAt(id: string): number {
+  return failing?.session === id ? failing.retryAt : 0
+}
 
 /** Starts this load's tick, once per session, from whichever event comes
  * first: the engine sends session.start at a process's start and at a
  * reload, but a plugin must not lean on its coming before a turn's events,
  * and a /resume in a running process switches the session under the
- * module with none.  The new session's state is its own, so the old
- * tick's generation reads stale and it stops, and what this module kept
- * for the old session is let go.  The render hooks call it too, since
- * after a /resume they may be the only events for a while.  The log's line
- * says which load ran in which session, so a live test can tell a plugin that
- * failed from one that was never loaded (a `claude --resume` without
- * `--plugin-dir`). */
-async function start($: $, by: string): Promise<void> {
+ * module with none, which the tick finds itself (current).  Each start
+ * numbers its loops, and a loop of an earlier start stops: `$.state` is
+ * the session's, and a session never started reads generation 0, so the
+ * generation alone tells only a later load's loops from this one's.  What
+ * this module kept for the old session is let go.  A start writes
+ * `$.state`, so only an event's handler or the tick makes one; the render
+ * hooks ask for it (askStart).  A start whose write fails leaves the
+ * session unstarted, for the next event, or the tick once its wait is
+ * over, to start again; a session started whose tick or clock has ended
+ * is started again too.  The log's line says which load ran in which
+ * session, so a live test can tell a plugin that failed from one that was
+ * never loaded (a `claude --resume` without `--plugin-dir`).  `fromTick`:
+ * asked by a loop, which waits out the session's last failure, so the
+ * tick and the clock, both asking, make one try a round between them. */
+function start($: $, by: string, fromTick = false): Promise<void> {
+  const run = starting.then(() => startNow($, by, fromTick))
+  starting = run.catch(() => {})
+  return run
+}
+
+async function startNow($: $, by: string, fromTick: boolean):
+  Promise<void> {
+  const id = await $.session.id().catch(() => '')
+  if (id === startedFor && alive.tick !== null && alive.clock !== null) {
+    startDue = null
+    return
+  }
+  const now = await $.clock.now().catch(() => 0)
+  if (fromTick && now < retryAt(id)) return
+  let mine: number
+  try {
+    mine = (await read($, generation)) + 1
+    await update($, generation, () => mine)
+  } catch (err) {
+    // Logged at a session's first failure in a row, each tried again by
+    // the tick twice as late as the last, up to startRetryMaxMs.
+    const failures = failing?.session === id ? failing.failures + 1 : 1
+    failing = { session: id, failures, retryAt: now +
+      Math.min(CONFIG.clockMs * 2 ** failures, CONFIG.startRetryMaxMs) }
+    if (failures === 1) await log($, 'no tick', err)
+    return
+  }
+  const failed = failing?.session === id ? failing.failures : 0
+  failing = null
+  const switched = startedFor !== null && startedFor !== id
+  startedFor = id
+  startDue = null
+  runs += 1
+  alive.tick = runs
+  alive.clock = runs
+  const loop: Loop = { run: runs, mine, at: now }
+  if (switched) forgetSession()
+  const cwd = await $.session.cwd().catch(() => '?')
+  await log($, `started by ${by} in ${quote(cwd)}` +
+    (failed ? `, after ${failed} failed starts` : ''))
+  // The configuration files, at each load; until they are read the
+  // options are the plugin's settings and the defaults.
+  void reconfigure($).catch((err) => log($, 'config', err))
+  void tick($, loop).catch((err) => log($, 'tick stopped', err))
+  void clock($, loop).catch((err) => log($, 'clock stopped', err))
+  // The figures now, not a tick from now: a switched session has none.
+  void refresh($).catch((err) => log($, 'refresh', err))
+  // The last turn's receipt, where the load before stopped short of it.
+  void stampMissed($).catch((err) => log($, 'no receipt', err))
+}
+
+/** A render hook's start: a drawing writes no state, so where the session
+ * is not the one started it marks a start due, and wakes the tick and the
+ * clock to make it (current).  After a /resume the drawings may be the
+ * only events for a while.  Where no loop runs, the next event's handler
+ * starts the session.  Not before the session's last failed start has
+ * been waited out: each drawing would wake the loops again, the clock's
+ * write would draw again, and the two would spin. */
+async function askStart($: $, by: string): Promise<void> {
   const id = await $.session.id().catch(() => '')
   if (id === startedFor) return
-  const switched = startedFor !== null
-  startedFor = id
-  if (switched) forgetSession()
+  startDue = by
+  if ((await $.clock.now()) < retryAt(id)) return
+  for (const wake of napping) wake()
+  napping.clear()
+}
+
+/** `ms` of sleep, cut short where a render asks for a start, unless a
+ * failed start is still to be waited out. */
+async function nap($: $, ms: number): Promise<void> {
+  const sleep = $.clock.sleep(ms)
+  // A sleep cut short that rejects later, as at a reload, is no one's.
+  sleep.catch(() => {})
+  let woke = false
+  let wake = () => {}
+  const woken = new Promise<void>((r) => {
+    wake = () => {
+      woke = true
+      r()
+    }
+  })
+  napping.add(wake)
   try {
-    const cwd = await $.session.cwd().catch(() => '?')
-    await log($, `started by ${by} in ${quote(cwd)}`)
-    // The configuration files, at each load; until they are read the
-    // options are the plugin's settings and the defaults.
-    void reconfigure($).catch((err) => log($, 'config', err))
-    const mine = (await read($, generation)) + 1
-    await update($, generation, () => mine)
-    void tick($, mine).catch((err) => log($, 'tick stopped', err))
-    void clock($, mine).catch((err) => log($, 'clock stopped', err))
-    // The figures now, not a tick from now: a switched session has none.
-    void refresh($).catch((err) => log($, 'refresh', err))
-    // The last turn's receipt, where the load before stopped short of it.
-    void stampMissed($).catch((err) => log($, 'no receipt', err))
-  } catch (err) {
-    await log($, 'no tick', err)
+    await Promise.race([sleep, woken])
+  } finally {
+    napping.delete(wake)
   }
+  if (woke && (await $.clock.now()) < (failing?.retryAt ?? 0)) await sleep
+}
+
+/** Whether `loop` goes on: not once a later start has begun loops of its
+ * own, nor once a later load of the module has moved the session's
+ * generation on.  A session switched under the loop, or a start a render
+ * asked for, is started from the loop, whose writes are its own and not a
+ * drawing's; the loop stays while that start has yet to be made, so it is
+ * tried again once its wait is over. */
+async function current($: $, loop: Loop): Promise<boolean> {
+  if (loop.run !== runs) return false
+  const id = await $.session.id().catch(() => startedFor)
+  if (id !== startedFor || startDue !== null) {
+    if ((await $.clock.now()) >= retryAt(id ?? '')) {
+      await start($, startDue ?? 'tick', true)
+    }
+    return loop.run === runs
+  }
+  return (await read($, generation)) === loop.mine
 }
 
 /** Lets go of what this module kept for the session it last drew: the
@@ -772,18 +908,41 @@ async function stamp($: $, durationMs: number, prompt: string,
  * durationMs the closing line is drawn with; a turn still running is left
  * to its own turn.complete.  The prompt is the newest the refresh reads,
  * as turn.complete takes it for a turn no document saw open, and how the
- * turn ended is not in the transcript. */
+ * turn ended is not in the transcript.  The band holds the turn's rows
+ * while it stamps, as turn.complete's hold does (holdWhile), where no turn
+ * of this load runs or holds them already. */
 async function stampMissed($: $): Promise<void> {
   const path = await transcriptPath($, await placesFor($))
   const durationMs = path ? await lastFinishedMs($, path) : null
   if (durationMs === null) return
   if (await $.store.get(receiptAt(durationMs)) !== undefined) return
-  await refresh($)
-  const tr = (await read($, status))?.transcript as Dict | undefined
-  const prompt = typeof tr?.prompt_id === 'string' ? tr.prompt_id : ''
-  if (await stamp($, durationMs, prompt)) {
-    await log($, 'receipt stamped on load: ' + promptShown(prompt))
+  const work = async () => {
+    await refresh($)
+    const tr = (await read($, status))?.transcript as Dict | undefined
+    const prompt = typeof tr?.prompt_id === 'string' ? tr.prompt_id : ''
+    if (await stamp($, durationMs, prompt)) {
+      await log($, 'receipt stamped on load: ' + promptShown(prompt))
+    }
   }
+  const hold = move({ kind: 'missed' }).find((f) => f.kind === 'stamp')
+  if (hold === undefined) return work()
+  holdWhile($, hold.hold, work)
+  await showHold($)
+}
+
+/** Runs `work`, the stamp of the turn whose rows hold `hold` keeps, then
+ * ends that hold once receiptHoldMs more has passed: the band keeps the
+ * turn's 🎤 and 🎮 until its receipt is stamped, and a second more, so the
+ * two lines are never missing from both.  A stamp that fails is logged and
+ * the hold still ends.  Not awaited: the stamp waits on Claude Code's own
+ * write, for longer than a handler's budget. */
+function holdWhile($: $, hold: number, work: () => Promise<void>): void {
+  void (async () => {
+    await work().catch((err) => log($, 'no receipt', err)).catch(() => {})
+    await $.clock.sleep(CONFIG.receiptHoldMs)
+    move({ kind: 'holdEnded', hold })
+    await showHold($)
+  })().catch((err) => log($, 'hold not ended', err))
 }
 
 /** A row of spans as Text: each span a nested Text in its own colour,
@@ -1181,14 +1340,13 @@ export const register: Register = on => {
       void refresh($).catch((err) => log($, 'refresh', err))
       return result
     }
-    // The band keeps the turn's 🎤 and 🎮 until its receipt is stamped,
-    // and a second more, so the two lines are never missing from both.
-    // The hold ends only by this turn's timer, never an earlier turn's.
-    const effects = move({ kind: 'complete' })
-    await showHold($)
-    for (const f of effects) {
+    // The band keeps the turn's 🎤 and 🎮 until its receipt is stamped
+    // (holdWhile).  The hold ends only by this turn's timer, never an
+    // earlier turn's.  The stamp and its timer start before the hold is
+    // drawn, so a write that fails leaves neither undone.
+    for (const f of move({ kind: 'complete' })) {
       if (f.kind !== 'stamp') continue
-      void (async () => {
+      holdWhile($, f.hold, async () => {
         await refresh($)
         const tr = (await read($, status))?.transcript as Dict | undefined
         const prompt = f.prompt ||
@@ -1196,14 +1354,9 @@ export const register: Register = on => {
         await stamp($, e.durationMs, prompt,
           { reason: e.isAborted ? 'aborted' : e.reason,
             usage: e.usage !== undefined })
-      })()
-        .catch((err) => log($, 'no receipt', err))
-        .finally(async () => {
-          await $.clock.sleep(CONFIG.receiptHoldMs)
-          move({ kind: 'holdEnded', hold: f.hold })
-          await showHold($)
-        })
+      })
     }
+    await showHold($)
     return result
   })
 
@@ -1266,7 +1419,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const draw = drawStart('AbovePrompt')
     try {
-      void start($, 'ui.render').catch((err) => log($, 'no start', err))
+      void askStart($, 'ui.render').catch((err) => log($, 'no start', err))
       bandCols = e.props.bodyColumns + 5
       surveyHeld = e.props.hasSurvey
       // The band's width, the terminal's, whether a pane can dock beside
@@ -1445,7 +1598,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     const draw = drawStart('PromptHint')
     try {
-      void start($, 'ui.render').catch((err) => log($, 'no start', err))
+      void askStart($, 'ui.render').catch((err) => log($, 'no start', err))
       // A change of mode draws the line first with the words of the mode it
       // turned off, so the one now on is known before the transcript has it.
       hintMode = modeOfHint(e.props.hint) ?? hintMode
