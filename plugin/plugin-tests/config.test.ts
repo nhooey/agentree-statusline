@@ -170,6 +170,7 @@ test('with no configuration file the options are the defaults', () => {
       account: { place: 'footer', live: 'always', transcript: false },
       subagents: { place: 'above', live: 'always', transcript: true },
       'agent-run': { place: 'footer', live: 'never', transcript: true },
+      compact: { place: 'footer', live: 'never', transcript: true },
     },
     finishedWithin: 120,
     bandRule: true,

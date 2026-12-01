@@ -211,6 +211,11 @@ A `seven_day_*` window not in the table is kept in the reading and drawn nowhere
 `false` stamps none.
 It is drawn nowhere live, so its `place` is always `footer` and its `live` always `never`.
 
+`rows.compact.transcript` is `true` in the defaults: a `/compact` you type gets a receipt of its own, one dim row under the `/compact`, labelled 🤏 🏁 `/compact (manual)`, its 💰 and 🧩 what the stamped receipt's 🎮 counts for the compaction: ▴ the tokens it read, at the cache-read rate, and ▾ its summary's tokens as estimated from its length, at the output rate, 💰 marked `~` as an estimate, as 🧵 marks its own once it holds a compaction; and ⌛ how long it took.
+`false` stamps none, and a `/compact` run while it was `false`, or before the plugin loaded, gets none once it is `true`.
+An automatic compaction gets no row of its own: it is billed in the receipt of the turn it landed in.
+It is drawn nowhere live, so its `place` is always `footer` and its `live` always `never`.
+
 `finished-within` is how many seconds a row of the band's tree that finished stays drawn where it stood, ⚫ and its figures as they ended, before it goes: a subagent that ended, and a background shell or Monitor that closed.
 The rows above a finished one stay drawn with it, so it keeps its place in the tree.
 It counts from when the row finished, the agent's last record or the record that closed the task, so a reload does not start it again.

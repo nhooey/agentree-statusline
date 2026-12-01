@@ -219,6 +219,14 @@ export function keptAgentFiles(): number {
  * file that shrank is folded again from the start.  null where there is no
  * file. */
 export async function foldOf($: $, path: string): Promise<MainFold | null> {
+  return (await foldRead($, path))?.fold ?? null
+}
+
+/** foldOf's fold, and whether it is `whole`: read to the file's end.  It
+ * is not where reading or folding a piece throws, which leaves the fold
+ * where the last piece folded whole left it. */
+export async function foldRead($: $, path: string):
+  Promise<{ fold: MainFold; whole: boolean } | null> {
   const size = await fileSize($, path)
   if (size === null) {
     folded.delete(path)
@@ -257,16 +265,16 @@ export async function foldOf($: $, path: string): Promise<MainFold | null> {
     }
   } catch {
     await saveMainFold($, stateDir, path, got, size)
-    return got.fold
+    return { fold: got.fold, whole: false }
   }
   const nl = data.lastIndexOf(10)
   if (nl >= 0) await foldLines($, got, data.subarray(0, nl + 1))
   await saveMainFold($, stateDir, path, got, size)
   const rest = data.subarray(nl + 1)
-  if (!rest.length) return got.fold
+  if (!rest.length) return { fold: got.fold, whole: true }
   const tail = _recordsOf(rest)
-  return { tr: transcriptFoldWith(got.fold.tr, tail),
-    tu: turnsFoldWith(got.fold.tu, tail) }
+  return { fold: { tr: transcriptFoldWith(got.fold.tr, tail),
+    tu: turnsFoldWith(got.fold.tu, tail) }, whole: true }
 }
 
 /** The bytes foldOf, and agentReadings, fold at a time. */

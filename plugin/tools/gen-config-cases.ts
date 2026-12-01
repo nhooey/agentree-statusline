@@ -244,6 +244,11 @@ const INPUTS: Input[] = [
     " for each, and its transcript is kept",
     { [PROJECT]: "rows:\n  agent-run: {place: above, live: always," +
         " transcript: false}\n", ...GIT }),
+  input("table-fixed-compact", "a typed /compact's receipt has no live" +
+    " row: a file that draws one live, or above the prompt, is warned" +
+    " about for each, and its transcript is kept",
+    { [PROJECT]: "rows:\n  compact: {place: above, live: running," +
+        " transcript: false}\n", ...GIT }),
   input("live-place-unknown", "live-place is no option: a file that sets" +
     " it is skipped with a warning, and the rows keep their places",
     { [USER]: "live-place: above\n", ...GIT }),
