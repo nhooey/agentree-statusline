@@ -155,7 +155,9 @@ drew at, `hint-inset` columns in as every row is, so each column is under
 the live rows'; then, after a blank row, the turn's tag line, drawn as the start tag is, so
 its 🔺🔖 is under the 🔻🔖; then a blank row. Until the stamp lands the
 closing line is a blank row, and the band keeps 🎤 until a second after it
-lands (`receiptHoldMs`), so the turn's figures are never off screen. The
+lands (`receiptHoldMs`), so the turn's figures are never off screen. A
+load that finds the last turn's receipt missing, as a `/reload-plugins`
+at a turn's end leaves it, stamps it and holds 🎤 the same way. The
 option `rows` sets, for each of `turn`, `agent` and `session`, where it
 is drawn (`place`), whether it is drawn while a turn runs, always or
 never (`live`), and whether the receipt stamps it (`transcript`), apart;

@@ -2,7 +2,8 @@
 // differential test that drives the register's earlier flags, kept below
 // as a reference copy, and `step` through the same random sequences of
 // events and compares what each step shows.  Every difference must be one
-// of the earlier flags' illegal states, which `step` leaves out.
+// of the earlier flags' illegal states, which `step` leaves out, or one of
+// the differences `step` makes on purpose (CLASSES).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDLE, rowsHeld, running, step } from "../src/main_turn.ts";
@@ -71,20 +72,100 @@ test("an earlier turn's hold timer does not end a later turn's hold", () => {
   assert.deepEqual(last(steps).state, { kind: "idle", hold: 2 });
 });
 
-test("a read after turn.complete files nothing, and the next turn.complete " +
-  "with no turn.start between bills no prompt", () => {
+test("a read during the hold files the start line a read while the turn " +
+  "ran did not, and changes no prompt a turn.complete bills", () => {
   const steps = run([
-    { kind: "start", text: "a", before: "" },
+    { kind: "start", text: "a", before: "p0" },
     { kind: "read", promptId: "p1", turnIndex: null },
     { kind: "complete" },
     { kind: "read", promptId: "p2", turnIndex: 4 },
+    { kind: "read", promptId: "p3", turnIndex: 5 },
     { kind: "complete" },
   ]);
   assert.deepEqual(steps[2].effects, [{ kind: "stamp", prompt: "p1",
     hold: 1 }]);
-  assert.deepEqual(steps[3].effects, []);
-  assert.deepEqual(steps[4].effects, [{ kind: "stamp", prompt: "",
+  assert.deepEqual(steps[3].effects,
+    [{ kind: "file", text: "a", prompt: "p2" }]);
+  assert.deepEqual(steps[4].effects, []);
+  assert.deepEqual(steps[5].effects, [{ kind: "stamp", prompt: "",
     hold: 2 }]);
+});
+
+test("a turn.complete before any read files its start line from the " +
+  "hold's first read", () => {
+  const steps = run([
+    { kind: "start", text: "Go on.", before: "p0" },
+    { kind: "complete" },
+    { kind: "read", promptId: "p0", turnIndex: 3 },
+    { kind: "read", promptId: "p1", turnIndex: 4 },
+  ]);
+  assert.deepEqual(steps[1].effects, [{ kind: "stamp", prompt: "", hold: 1 }]);
+  assert.deepEqual(steps[2].effects, []);
+  assert.deepEqual(steps[3].effects,
+    [{ kind: "file", text: "Go on.", prompt: "p1" }]);
+  assert.equal(rowsHeld(steps[3].state), true);
+});
+
+test("in the hold a record with no turn index files tentatively, and a " +
+  "later one with a turn index files over it", () => {
+  const steps = run([
+    { kind: "start", text: "a", before: "p0" },
+    { kind: "complete" },
+    { kind: "read", promptId: "p-notice", turnIndex: null },
+    { kind: "read", promptId: "p-next", turnIndex: 5 },
+    { kind: "read", promptId: "p-later", turnIndex: 6 },
+  ]);
+  assert.deepEqual(steps.slice(2).map((s) => s.effects), [
+    [{ kind: "file", text: "a", prompt: "p-notice" }],
+    [{ kind: "file", text: "a", prompt: "p-next" }],
+    [],
+  ]);
+});
+
+test("a read after the hold, or in a later turn.complete's hold with no " +
+  "turn.start between, files nothing", () => {
+  const ended = run([
+    { kind: "start", text: "a", before: "p0" },
+    { kind: "complete" },
+    { kind: "holdEnded", hold: 1 },
+    { kind: "read", promptId: "p1", turnIndex: 4 },
+  ]);
+  assert.deepEqual(last(ended).effects, []);
+  const later = run([
+    { kind: "start", text: "a", before: "p0" },
+    { kind: "complete" },
+    { kind: "complete" },
+    { kind: "read", promptId: "p1", turnIndex: 4 },
+  ]);
+  assert.deepEqual(last(later).effects, []);
+  const switched = run([
+    { kind: "start", text: "a", before: "p0" },
+    { kind: "complete" },
+    { kind: "switch" },
+    { kind: "read", promptId: "p1", turnIndex: 4 },
+  ]);
+  assert.deepEqual(last(switched).effects, []);
+});
+
+test("a load that finds a receipt missing holds the rows while it stamps " +
+  "it, from idle only, and files nothing", () => {
+  const steps = run([
+    { kind: "missed" },
+    { kind: "read", promptId: "p1", turnIndex: 4 },
+    { kind: "missed" },
+    { kind: "holdEnded", hold: 1 },
+  ]);
+  assert.deepEqual(steps[0].effects, [{ kind: "stamp", prompt: "", hold: 1 }]);
+  assert.equal(rowsHeld(steps[0].state), true);
+  assert.deepEqual(steps[1].effects, []);
+  assert.deepEqual(steps[2], { state: steps[1].state, effects: [] });
+  assert.deepEqual(last(steps).state, { kind: "idle", hold: 1 });
+  const during = run([
+    { kind: "start", text: "a", before: "" },
+    { kind: "missed" },
+  ]);
+  assert.equal(running(last(during).state), true);
+  assert.deepEqual(last(during).effects, []);
 });
 
 test("a session switch ends a running turn or a hold, and the hold's " +
@@ -187,12 +268,19 @@ function prng(seed: number): () => number {
 type Shown = { held: boolean; running: boolean;
   filed: [string, string] | null; billed: string | null };
 
-/** The illegal states of the earlier flags that `step` leaves out. */
+/** The illegal states of the earlier flags that `step` leaves out, and
+ * where `step` does otherwise on purpose: switchEndsHold, since the turn
+ * is the process's and not the session's, so a switch ends its hold; and
+ * missedHold, the hold a load's stamp of a missed receipt begins, which
+ * the flags had none of. */
 const CLASSES = {
   staleTimer: "an earlier turn's hold timer ended a later turn's hold",
   heldOverSwitch: "a session switched back to kept a hold no timer ended",
-  filedAfterComplete: "a read after turn.complete filed a start line " +
-    "from the pending prompt",
+  switchEndsHold: "a session switched back to before its hold's timer " +
+    "ran kept the hold, which `step` ends at the switch",
+  filedAfterHold: "a read after the turn's hold, or in a later " +
+    "turn.complete's, filed a start line from the pending prompt",
+  missedHold: "a load stamping a missed receipt held no rows",
   openedAfterComplete: "a read after turn.complete set the prompt the " +
     "next turn.complete billed",
 } as const;
@@ -214,17 +302,31 @@ function differential(seed: number, n: number, found: Map<Class, number>):
   let staleCleared = false;
   let sinceSwitch = false;
   let openedLate = false;
+  // Whether the running turn's hold is over, or a later turn.complete
+  // with no turn.start between began another, and the turn's own hold.
+  let holdOver = false;
+  let turnHold: number | null = null;
+  // The session each hold began in, each session's latest hold, and the
+  // sessions whose `held` a timer left true: their latest hold's timer
+  // fired while another session was current.
+  const holdIn = new Map<number, number>();
+  const latestHold = new Map<number, number>();
+  const stuck = new Set<number>();
+  // The holds a missed receipt began, which the flags have no timer for.
+  const missedHolds = new Set<number>();
   const trace: string[] = [];
   for (let i = 0; i < n; i++) {
     const r = rand();
     let e: MainEvent;
-    if (r < 0.15) {
+    if (r < 0.14) {
       e = { kind: "start", text: pick(["a", "b", "c"]),
         before: pick(["p1", "p2", "p3"]) };
-    } else if (r < 0.55) {
+    } else if (r < 0.53) {
       e = { kind: "read", promptId: pick(ids), turnIndex: pick(indexes) };
-    } else if (r < 0.7) {
+    } else if (r < 0.66) {
       e = { kind: "complete" };
+    } else if (r < 0.71) {
+      e = { kind: "missed" };
     } else if (r < 0.92) {
       if (timers.length === 0) continue;
       const k = Math.floor(rand() * timers.length);
@@ -244,6 +346,9 @@ function differential(seed: number, n: number, found: Map<Class, number>):
         staleCleared = false;
         sinceSwitch = false;
         openedLate = false;
+        holdOver = false;
+        turnHold = null;
+        stuck.delete(old.session);
         break;
       case "read": {
         const filed = old.read(e.promptId, e.turnIndex);
@@ -258,14 +363,31 @@ function differential(seed: number, n: number, found: Map<Class, number>):
           filed: null, billed };
         break;
       }
-      case "holdEnded":
-        old.holdEnded();
-        if (heldBefore && s.kind === "held" && e.hold !== s.hold) {
-          staleCleared = true;
-        }
+      case "missed":
         oldShown = { held: old.heldNow(), running: old.turnRunning,
           filed: null, billed: null };
         break;
+      case "holdEnded": {
+        if (missedHolds.has(e.hold)) {
+          oldShown = { held: old.heldNow(), running: old.turnRunning,
+            filed: null, billed: null };
+          break;
+        }
+        const began = holdIn.get(e.hold);
+        if (began !== undefined && began !== old.session &&
+            latestHold.get(began) === e.hold) {
+          stuck.add(began);
+        }
+        old.holdEnded();
+        stuck.delete(old.session);
+        if (heldBefore && s.kind === "held" && e.hold !== s.hold) {
+          staleCleared = true;
+        }
+        if (e.hold === turnHold) holdOver = true;
+        oldShown = { held: old.heldNow(), running: old.turnRunning,
+          filed: null, billed: null };
+        break;
+      }
       case "switch":
         old.switchTo((old.session + 1 + Math.floor(rand() * 2)) % 3);
         oldShown = { held: old.heldNow(), running: old.turnRunning,
@@ -277,7 +399,17 @@ function differential(seed: number, n: number, found: Map<Class, number>):
     const next = step(s, e);
     const file = next.effects.find((f) => f.kind === "file");
     const stamp = next.effects.find((f) => f.kind === "stamp");
-    if (stamp?.kind === "stamp") timers.push(stamp.hold);
+    if (stamp?.kind === "stamp" && e.kind === "missed") {
+      timers.push(stamp.hold);
+      missedHolds.add(stamp.hold);
+    } else if (stamp?.kind === "stamp") {
+      timers.push(stamp.hold);
+      holdIn.set(stamp.hold, old.session);
+      latestHold.set(old.session, stamp.hold);
+      stuck.delete(old.session);
+      if (turnHold === null) turnHold = stamp.hold;
+      else holdOver = true;
+    }
     const newShown: Shown = { held: rowsHeld(next.state),
       running: running(next.state),
       filed: file?.kind === "file" ? [file.text, file.prompt] : null,
@@ -285,17 +417,29 @@ function differential(seed: number, n: number, found: Map<Class, number>):
     const at = () => `seed ${seed}, step ${i}: ` + trace.join(" ");
     assert.equal(newShown.running, oldShown.running, at());
     const classes: Class[] = [];
+    const inMissed = next.state.kind === "held" &&
+      missedHolds.has(next.state.hold);
     if (newShown.held !== oldShown.held) {
-      if (newShown.held && staleCleared) classes.push("staleTimer");
-      else if (oldShown.held && sinceSwitch) classes.push("heldOverSwitch");
-      else assert.fail("held differs, " + at());
+      if (newShown.held && inMissed) classes.push("missedHold");
+      else if (newShown.held && staleCleared) classes.push("staleTimer");
+      else if (oldShown.held && sinceSwitch && stuck.has(old.session)) {
+        classes.push("heldOverSwitch");
+      } else if (oldShown.held && sinceSwitch &&
+          timers.includes(latestHold.get(old.session) ?? -1)) {
+        classes.push("switchEndsHold");
+      } else assert.fail("held differs, " + at());
     }
     if (JSON.stringify(newShown.filed) !== JSON.stringify(oldShown.filed)) {
       assert.equal(newShown.filed, null, at());
       assert.equal(old.turnRunning, false, at());
-      classes.push("filedAfterComplete");
+      assert.equal(holdOver, true, at());
+      classes.push("filedAfterHold");
     }
-    if (newShown.billed !== oldShown.billed) {
+    if (e.kind === "missed" && newShown.billed !== oldShown.billed) {
+      assert.equal(newShown.billed, "", at());
+      assert.equal(inMissed, true, at());
+      classes.push("missedHold");
+    } else if (newShown.billed !== oldShown.billed) {
       assert.equal(newShown.billed, "", at());
       assert.equal(openedLate, true, at());
       classes.push("openedAfterComplete");

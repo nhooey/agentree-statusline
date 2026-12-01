@@ -81,6 +81,15 @@ export type World = {
   // Files of the plugin's own folder, by their path under it: the
   // harness loads the plugin from a folder named anew each run.
   plugin: Map<string, Uint8Array>
+  // While `perSession`, the plugin's writes of its generation are kept in
+  // `held` by session id, as Claude Code keeps every `$.state` value; the
+  // kit keeps one for all, so a test reads them back with a `state.get`
+  // hook of its own.  While `refused`, such a write is refused, and
+  // counted in `tries`.
+  generation: { perSession: boolean; refused: boolean; tries: number;
+    held: Map<string, { value: unknown; version: number }> }
+  // How many times the plugin wrote the band's clock (`now`).
+  writes: { now: number }
 }
 
 export type Run = { argv: readonly string[]; init?: { stdin?: string } }
@@ -120,7 +129,26 @@ export function world(on: On, run: (e: Run) => Ran = () => NO_GIT_HERE,
   // spending kept for a reload, go by.
   const docs: Dict[] = []
   const spending: unknown[] = []
+  const generation: World['generation'] = { perSession: false,
+    refused: false, tries: 0, held: new Map() }
+  const writes = { now: 0 }
   on('state.set', ($, e: any, next) => {
+    if (e.plugin === 'agentree-statusline' && e.key === 'generation' &&
+        generation.perSession) {
+      if (generation.refused) {
+        generation.tries += 1
+        return { deny: 'refused' } as any
+      }
+      const was = generation.held.get(session.id) ??
+        { value: undefined, version: 0 }
+      if (e.ifVersion !== undefined && e.ifVersion !== was.version) {
+        return { value: { isSet: false, version: was.version } }
+      }
+      generation.held.set(session.id,
+        { value: e.value, version: was.version + 1 })
+      return { value: { isSet: true, version: was.version + 1 } }
+    }
+    if (e.plugin === 'agentree-statusline' && e.key === 'now') writes.now += 1
     if (e.plugin === 'agentree-statusline' && e.key === 'status') docs.push(e.value)
     if (e.plugin === 'agentree-statusline' && e.key === 'spending') {
       spending.push(e.value)
@@ -275,5 +303,5 @@ export function world(on: On, run: (e: Run) => Ran = () => NO_GIT_HERE,
     return { value: undefined }
   })
   return { files, store, stored, docs, spending, usage, debug, logged, clock, session,
-    oauth, reads, lists, runs, made, mtimes, plugin }
+    oauth, reads, lists, runs, made, mtimes, plugin, generation, writes }
 }

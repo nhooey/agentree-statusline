@@ -54,6 +54,9 @@ export const CONFIG = {
   // How often the band and the footer redraw their clocks (🔧 ⌛ ⛳ 🕐 🔜)
   // against the time now, between reads, without reading anything.
   clockMs: 1_000,
+  // The longest the tick waits before trying again a start whose write
+  // failed: twice clockMs after the first failure, doubling with each.
+  startRetryMaxMs: 60_000,
   // How long the receipt waits, from turn.complete, for the transcript to
   // bill the turn just ended (Claude Code writes its records after the
   // Stop hooks), and how often it looks.

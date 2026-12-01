@@ -396,6 +396,147 @@ test('a /resume in the running process starts the tick again for the ' +
     expect(JSON.stringify(lastDoc(w))).toContain(resumed)
   })
 
+/** `$.state`'s generation kept per session, as Claude Code keeps every
+ * value (World.generation): a session never started reads none, at
+ * version 0. */
+function generationPerSession(on: any, w: World) {
+  w.generation.perSession = true
+  on('state.get', ($: any, e: any, next: any) =>
+    e.plugin === 'agentree-statusline' && e.key === 'generation'
+      ? { value: w.generation.held.get(w.session.id) ??
+        { value: undefined, version: 0 } }
+      : next(e))
+}
+
+test('a /resume to a session never started, with $.state kept per ' +
+  'session, ends the loops of the one before: one clock runs', async ($, on) => {
+    const w = world(on)
+    generationPerSession(on, w)
+    await start($, w, 'terminal', STATUS)
+    place(w, sessionFile('-work'), '/claude/projects/-work/resumed-session.jsonl')
+    w.session.id = 'resumed-session'
+    await mountBand($, 'terminal', BAND)
+    await settle()
+    expect(logOf(w)).toContain('resumed- started by ui.render')
+    w.writes.now = 0
+    for (let i = 0; i < 10; i++) {
+      await w.clock.advance(CONFIG.clockMs)
+      await settle()
+    }
+    expect(w.writes.now).toBe(10)
+  })
+
+test('a /resume the tick wakes to before any drawing, with $.state kept ' +
+  'per session, is started by the tick', async ($, on) => {
+    const w = world(on)
+    generationPerSession(on, w)
+    await start($, w, 'terminal', STATUS)
+    const resumed = '/claude/projects/-work/resumed-session.jsonl'
+    place(w, sessionFile('-work'), resumed)
+    w.session.id = 'resumed-session'
+    await w.clock.advance(CONFIG.clockMs)
+    await settle()
+    expect(logOf(w)).toContain('resumed- started by tick')
+    expect(JSON.stringify(lastDoc(w))).toContain(resumed)
+  })
+
+test('a start whose write fails is logged once and tried again later and ' +
+  'later, and the tick runs once it lands', async ($, on) => {
+    const w = world(on)
+    generationPerSession(on, w)
+    await start($, w, 'terminal', STATUS)
+    const resumed = '/claude/projects/-work/resumed-session.jsonl'
+    place(w, sessionFile('-work'), resumed)
+    w.session.id = 'resumed-session'
+    w.generation.refused = true
+    for (let i = 0; i < 30; i++) {
+      await w.clock.advance(CONFIG.clockMs)
+      await settle()
+    }
+    expect(logOf(w).split('resumed- no tick: ').length - 1).toBe(1)
+    // One try a round, the tick and the clock between them, each round
+    // twice as late as the last: at 1s, 3s, 7s and 15s.
+    expect(w.generation.tries).toBe(4)
+    w.generation.refused = false
+    for (let t = 0; t < CONFIG.startRetryMaxMs; t += CONFIG.clockMs) {
+      await w.clock.advance(CONFIG.clockMs)
+      await settle()
+    }
+    expect(logOf(w)).toMatch(/resumed- started by tick in "\/work", after \d+ failed starts/)
+    expect(JSON.stringify(lastDoc(w))).toContain(resumed)
+  })
+
+test('a start that keeps failing under a band drawn again and again ' +
+  'does not wake the loops before its wait: the clock writes once a ' +
+  'second', async ($, on) => {
+    const w = world(on)
+    generationPerSession(on, w)
+    await start($, w, 'terminal', STATUS)
+    place(w, sessionFile('-work'),
+      '/claude/projects/-work/resumed-session.jsonl')
+    w.session.id = 'resumed-session'
+    w.generation.refused = true
+    await w.clock.advance(CONFIG.clockMs)
+    await settle()
+    w.writes.now = 0
+    for (let i = 0; i < 10; i++) {
+      // Each drawing asks for the start.
+      for (let k = 0; k < 3; k++) await mountBand($, 'terminal', BAND)
+      await settle()
+      await w.clock.advance(CONFIG.clockMs)
+      await settle()
+    }
+    expect(w.writes.now).toBeLessThanOrEqual(10 + 2)
+  })
+
+test('an event starts the tick and the clock again once both have ended',
+  async ($, on) => {
+    const w = world(on)
+    generationPerSession(on, w)
+    await start($, w, 'terminal', STATUS)
+    // The generation moved on, as a later load moves it: both loops end.
+    w.generation.held.set(w.session.id, { value: 99, version: 99 })
+    await w.clock.advance(CONFIG.clockMs)
+    await settle()
+    w.writes.now = 0
+    for (let i = 0; i < 3; i++) await w.clock.advance(CONFIG.clockMs)
+    await settle()
+    expect(w.writes.now).toBe(0)
+    await $.session.start({ cwd: CWD, surface: 'terminal',
+      isInteractive: true })
+    await settle()
+    expect(logOf(w).split('started by session.start').length - 1).toBe(2)
+    for (let i = 0; i < 3; i++) {
+      await w.clock.advance(CONFIG.clockMs)
+      await settle()
+    }
+    expect(w.writes.now).toBe(3)
+  })
+
+test('a switch back to a session already started starts it again, and ' +
+  'the loops of the session between stop', async ($, on) => {
+    const w = world(on)
+    generationPerSession(on, w)
+    const first = await start($, w, 'terminal', STATUS)
+    const resumed = '/claude/projects/-work/resumed-session.jsonl'
+    place(w, first, resumed)
+    w.session.id = 'resumed-session'
+    await mountBand($, 'terminal', BAND)
+    await settle()
+    expect(JSON.stringify(lastDoc(w))).toContain(resumed)
+    w.session.id = SESSION
+    await mountBand($, 'terminal', BAND)
+    await settle()
+    expect(logOf(w).split('started by ui.render').length - 1).toBe(2)
+    expect(JSON.stringify(lastDoc(w))).toContain(first)
+    w.writes.now = 0
+    for (let i = 0; i < 10; i++) {
+      await w.clock.advance(CONFIG.clockMs)
+      await settle()
+    }
+    expect(w.writes.now).toBe(10)
+  })
+
 test('the session\'s rate limits reach the 💳 row, the Fable window ' +
   'among them, and their kinds are logged once, then as they change',
   async ($, on) => {
@@ -3014,6 +3155,24 @@ test('a load stamps the last finished turn its turn.complete never stamped',
     expect(filedCount(w)).toBe(1)
   })
 
+test('a load that stamps a missed receipt holds the turn\'s rows until ' +
+  'it is stamped, and a second more', async ($, on) => {
+    const w = world(on)
+    answered(w)
+    await $.session.start({ cwd: CWD, surface: 'terminal',
+      isInteractive: true })
+    await settle()
+    const mount = () => mountBand($, 'terminal', BAND)
+    expect((await drawnRows(await mount())).length).toBeGreaterThan(0)
+    await until(w, 5_000)
+    expect(stamped(w)).toBe(true)
+    // Stamped, the rows stay a second more.
+    expect((await drawnRows(await mount())).length).toBeGreaterThan(0)
+    await w.clock.advance(CONFIG.receiptHoldMs)
+    await settle()
+    expect(await drawnRows(await mount())).toEqual([])
+  })
+
 test('a load stamps nothing for a last turn already stamped',
   async ($, on) => {
     const w = world(on)
@@ -3202,6 +3361,44 @@ test('a resumed session whose first turn calls no tool draws all three',
     await drewAll($, w)
     expect(logOf(w)).toContain('started by session.start in "' + CWD + '"')
   })
+
+for (const indexed of [true, false]) {
+  test('a turn that completes before any read sees its prompt files its ' +
+    'start line from a read during the hold, through refresh (record ' +
+    (indexed ? 'with' : 'without') + ' a turn index)', async ($, on) => {
+    const w = world(on)
+    resumed(w)
+    await $.session.start({ cwd: CWD, surface: 'terminal',
+      isInteractive: true })
+    await settle()
+    // askAndAnswer's turn, and the read turn.start begins held open until
+    // the turn has ended.
+    grow(w, { message: { content: ASKED }, promptId: 'p-resume',
+      promptSource: 'typed', timestamp: '2026-08-16T02:20:00Z', type: 'user',
+      userType: 'external',
+      ...(indexed ? { turnPosition: { turnIndex: 7 } } : {}) }, ANSWER)
+    w.usage.hung = []
+    await $.turn.start({ text: ASKED, turnId: 't-resume' })
+    await settle()
+    expect(w.usage.hung.length).toBeGreaterThan(0)
+    await $.turn.complete(COMPLETE)
+    await settle()
+    expect(w.store.get(startKey(ASKED))).toBeUndefined()
+    const held = w.usage.hung
+    w.usage.hung = undefined
+    for (const answer of held) answer()
+    await settle()
+    await until(w, 5_000)
+    expect(stamped(w)).toBe(true)
+    expect((lastDoc(w).transcript as Dict).prompt_id).toBe('p-resume')
+    expect(w.store.get(startKey(ASKED))).toBeDefined()
+    const tag = startLine(BAND_ST, lastDoc(w), HIDE)
+    const typed = await $.ui.mount({ plugin: 'agentree-statusline',
+      surface: 'terminal', component: 'UserMessage', props: { text: ASKED,
+        isExpanded: false, origin: { kind: 'composer' } } })
+    expect(await tagDrawn(typed)).toEqual({ beside: false, text: text(tag) })
+  })
+}
 
 // The project's local file the acceptance check writes
 // (config-merge.md, "Acceptance"): 🎤, 🤖 and 🎮 kept under the footer
