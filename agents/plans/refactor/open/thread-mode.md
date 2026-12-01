@@ -23,7 +23,7 @@ The main thread's mode is three stamps on `Transcript`, each 0 for none
 | --- | --- |
 | `mainDoing`, `claude_render.ts:76` (the 🛫 column) | tool, wait, idle, work |
 | `treeInput`'s `mainPhase`, `band.ts:575` (🧵's circle) | wait → paused, else running |
-| `agentState`, `claude_subagent_render.ts:220` (an agent's) | wait before tool |
+| `lifecycle`'s `runMode`, `agent_lifecycle.ts` (an agent's) | wait before tool |
 
 So a main thread with a running Bash call and a call in `WAITING_TOOLS`
 shows 🔧 in its 🛫 column and 🟡 on its circle; an agent in the same spot

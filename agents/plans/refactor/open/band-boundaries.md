@@ -31,8 +31,9 @@ Measured on `master`, the seams cross:
   row builder beside `agentCells`.
 - `band.ts`'s `treeInput` (`:563`) decides the tree's phases
   (`mainPhase`, `turnPhase`) that SM9 moves into the thread mode.
-- `band_tree.ts:457` `ended` and `:162` `ENDED` are agent-state rules
-  (SM1) kept in the tree.
+- `band_tree.ts`'s `lifecycleOf` reads an agent's lifecycle (SM1,
+  `agent_lifecycle.ts`) for `forestOf` and `stampedSplit`: agent state
+  read in the tree.
 
 ## Target
 

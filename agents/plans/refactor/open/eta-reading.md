@@ -38,8 +38,9 @@ An agent's live report pushes its parent's out (`inheritEta`,
   (status line, removed by `TF4`).
 - `etaReading` (`claude_render.ts:351`) returns `null | [] | [share,
   left]`, and every caller tests `got === null || !got.length`.
-- The killed-or-failed clock stop (`:357`) reads `status` as a string
-  (SM1).
+- The killed-or-failed clock stop is a `stopped` flag
+  (`agent_lifecycle.ts`), a boolean beside the reading rather than part
+  of it.
 
 ## Target
 
@@ -58,4 +59,5 @@ above. `cells.json` and the row cases unchanged.
 ## Waits for
 
 `TF4`, which removes the status line's copy and moves `etaReading` into
-the cells, and SM1 for the agent's phase.
+the cells, and SM1 for the agent's lifecycle (`lifecycle`'s `ended`,
+`stopped`).
