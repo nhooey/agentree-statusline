@@ -15,7 +15,8 @@
 //                 a message another agent sent, folded, as that agent's
 //                 task and the message's first line; and under a
 //                 subagent's task notification, the receipt of the run
-//                 it reports on (fileAgentRun);
+//                 it reports on (fileAgentRun); and under a typed
+//                 /compact, its receipt (fileCompacts);
 //   AgentRow      Claude Code's agent panel row of each agent the band's
 //                 tree draws, hidden (agent-panel-dedupe).
 //
@@ -25,7 +26,9 @@
 // the last finished turn if the load before stopped short of it
 // (stampMissed).  Each run a subagent finishes gets a receipt of its own,
 // filed as the run ends and drawn under its task notification
-// (fileAgentRun).
+// (fileAgentRun).  A typed /compact gets one too, filed on the refresh
+// that finds its boundary and its own record, and drawn under it
+// (fileCompacts).
 //
 // The handlers do the reading (edges.ts and the modules it reads with) and
 // file what they read: the status document in `$.state`, so a new one
@@ -47,7 +50,7 @@ import {
 } from '../src/band_tree.ts'
 import { LOG_TAIL_BYTES, logFile, logRows, tailLines } from '../src/shell_log.ts'
 import { _recordsOf } from '../src/claude_records.ts'
-import type { Turn } from '../src/claude_records.ts'
+import type { Turn, TurnBuild } from '../src/claude_records.ts'
 import {
   ROW_NAMES, accountHide, accountLine, bandRows, bandRule, bandScoped,
   drawnIn, footerRuler, footerTail,
@@ -57,7 +60,8 @@ import type { BandOpts, RowsLive, RowsPlace } from '../src/band.ts'
 import {
   agentRunBilled, agentRunLines, agentRunRecords, agentRunRow,
   agentRunWindow, answerText,
-  billedNothing, closingLine, newestBilled, notifiedRun, receiptScoped,
+  billedNothing, closingLine, compactCommand, compactRow, newestBilled,
+  notifiedRun, receiptScoped, rowLines,
   stampedOf, startTag, tagsHidden, turnKey,
   withEngineDuration,
 } from '../src/receipt.ts'
@@ -77,7 +81,9 @@ import {
   drawEnd, drawNext, drawStart, ioSinceLast, ioText, noteDrawing,
 } from './profile.ts'
 import { agentsChanged, agentsNow, senderOf } from './senders.ts'
-import { agentRecordsById, forgetAgentFiles } from './transcripts.ts'
+import {
+  agentRecordsById, foldRead, forgetAgentFiles,
+} from './transcripts.ts'
 import {
   defaultsError, options, optionsFor, readConfig,
 } from './configuration.ts'
@@ -107,6 +113,10 @@ const answered = atom(
 // the task notifications draw again then.
 const agentRunsFiled = atom(
   { plugin: 'agentree-statusline', key: 'agentRuns' } as const, 0)
+// Bumped by each typed /compact's receipt filed (fileCompacts), so only
+// the /compact rows draw again then.
+const compactsFiled = atom(
+  { plugin: 'agentree-statusline', key: 'compacts' } as const, 0)
 const clockNow = atom(
   { plugin: 'agentree-statusline', key: 'now' } as const, 0)
 // Whether the main turn holds a done turn's rows (rowsHeld), written from
@@ -374,6 +384,13 @@ async function refresh($: $): Promise<void> {
         await fileStart($, doc)
       } catch (err) {
         await log($, 'refresh: no start line', err)
+      }
+      // A typed /compact's receipt, once its boundary and its own record
+      // are written: a /compact raises no turn.complete.
+      try {
+        await inTime($, 'the /compact receipts', fileCompacts($))
+      } catch (err) {
+        await log($, 'refresh: no /compact receipt', err)
       }
       // The permission mode, off the transcript's newest prompt.
       try {
@@ -698,10 +715,11 @@ function forgetSession(): void {
 
 /** Keep `key` in the store under `index`, the newest last, dropping the
  * oldest past the option starts-kept so the store stays small, and bump
- * the atom the drawings of what is kept read: `filed`, or for a
- * subagent's runs `agentRuns` (agentRunsFiled). */
+ * the atom the drawings of what is kept read: `filed`, for a subagent's
+ * runs `agentRuns` (agentRunsFiled), or for a typed /compact's receipt
+ * `compacts` (compactsFiled). */
 async function remember($: $, index: string, key: string, value: unknown,
-  drawn: 'filed' | 'agentRuns' = 'filed') {
+  drawn: 'filed' | 'agentRuns' | 'compacts' = 'filed') {
   await $.store.set(key, value)
   const keys = ((await $.store.get(index)) as string[] | undefined) ?? []
   const kept = [...keys.filter((k) => k !== key), key]
@@ -716,6 +734,9 @@ async function remember($: $, index: string, key: string, value: unknown,
       return
     case 'agentRuns':
       await update($, agentRunsFiled, (n) => n + 1)
+      return
+    case 'compacts':
+      await update($, compactsFiled, (n) => n + 1)
       return
   }
   const unknown: never = drawn
@@ -1092,6 +1113,169 @@ async function fileAgentRun($: $, agent: string, turn: string,
     await $.clock.sleep(CONFIG.receiptPollMs)
   }
 }
+
+/** The store's key for a typed /compact's receipt: its session and its
+ * compaction's boundary's timestamp. */
+export const compactKey = (session: string, boundary: string) =>
+  'compact:' + sha256Hex(session + '\0' + boundary).slice(0, 32)
+
+/** The store's key that leads from a typed /compact's own record, by its
+ * uuid, to its receipt's compactKey: the /compact's UserMessage row is
+ * drawn as that record, its `requestId` the record's uuid. */
+export const compactCommandKey = (session: string, uuid: string) =>
+  'compact-command:' + sha256Hex(session + '\0' + uuid).slice(0, 32)
+
+/** A typed /compact's receipt as filed under compactKey: its drawn lines,
+ * its boundary's timestamp and the uuid of the /compact's own record. */
+type FiledCompact = { rows: { scope: string; spans: Span[] }[];
+  boundary: string; command: string }
+
+// What the fold names a typed /compact's compaction turn.
+const MANUAL_COMPACT = '/compact (manual)'
+
+// How much of the transcript's end fileCompacts reads for a boundary and
+// the /compact record after it.
+const COMPACT_TAIL = 4 * 1024 * 1024
+
+// The compactKeys this load has filed, found filed or given up on, so
+// each is looked for in the transcript once.
+const compactsDone = new Set<string>()
+// The compactKeys logged as waiting for their /compact record, so each
+// is logged once.
+const compactsWaiting = new Set<string>()
+// The session whose transcript fileCompacts has read whole once this load:
+// the /compacts in it then were run before the plugin heard them.
+let compactsHeardIn: string | null = null
+// The compactKeys whose receipt could not be written, each with when, in
+// epoch seconds, it first failed: tried again each refresh until
+// CONFIG.receiptWaitMs past that, then given up.
+const compactsFailing = new Map<string, number>()
+
+/** Files the receipt of each typed /compact the plugin heard, one the fold
+ * shows as a `/compact (manual)` turn that was not there at this load's
+ * first whole read of the session's transcript, and whose boundary landed
+ * while rows.compact.transcript was true.  Every other /compact, one
+ * already in the transcript at that read or one that landed with the
+ * option off, is marked done and never filed, so turning the option on
+ * files none of them.  A refresh whose transcript is not the session id's
+ * it read first, as across a /resume, files nothing.  Each is filed under
+ * compactCommandKey, by the uuid of the /compact's own record, which
+ * Claude Code writes just after the boundary (compactCommand), the key of
+ * its receipt, for its UserMessage row to find; then the receipt under
+ * compactKey, by its boundary's timestamp; and only then marked done.  So
+ * a filing cut short between the two leaves the receipt unfiled, and the
+ * next refresh of the same load files both again; a reload between them
+ * leaves it unfiled for good, since the load's first read marks it done.
+ * A write that fails is logged once and tried again each refresh, for up
+ * to CONFIG.receiptWaitMs from its first failure, then logged, marked done
+ * and given up.
+ * A boundary whose record is not written yet is logged once and left for
+ * the next refresh, for up to CONFIG.receiptWaitMs from its stamp; one
+ * with no record after it, or past the transcript's last COMPACT_TAIL
+ * bytes, is logged, marked done and given up.  Its row (compactRow) is its
+ * label, the fold's turn's, the boundary's own `compactMetadata` and its
+ * summary's estimate, laid out as the turn's receipt is, at the band's
+ * width, hint-inset columns in, dim: none is laid out before the band has
+ * drawn and given its width, the /compact left for a later refresh. */
+async function fileCompacts($: $): Promise<void> {
+  const o = options()
+  if (o === null) return
+  const session = await $.session.id()
+  const path = await transcriptPath($, await placesFor($))
+  if (!path.endsWith('/' + session + '.jsonl')) return
+  const read = await foldRead($, path)
+  if (!read) return
+  const fold = read.fold
+  const heard = compactsHeardIn === session
+  if (!heard && !read.whole) return
+  compactsHeardIn = session
+  const open: { key: string; t: TurnBuild }[] = []
+  for (const t of fold.tu.turns) {
+    if (!t.compact || t.text !== MANUAL_COMPACT) continue
+    const key = compactKey(session, t.ts)
+    if (compactsDone.has(key)) continue
+    if (!heard || !o.rows.compact.transcript ||
+      await $.store.get(key) !== undefined) {
+      compactsDone.add(key)
+      continue
+    }
+    open.push({ key, t })
+  }
+  if (!open.length || !bandCols) return
+  const size = await fileSize($, path)
+  if (size === null) return
+  const from = Math.max(0, size - COMPACT_TAIL)
+  let data = await readRange($, path, from, size, size)
+  if (from > 0) data = data.subarray(data.indexOf(10) + 1)
+  const records = _recordsOf(data)
+  const now = (await $.clock.now()) / 1000
+  const st = await settingsOf($, o)
+  for (const { key, t } of open) {
+    const found = compactCommand(records, t.ts)
+    const shown = quote(t.ts)
+    if (found === 'waiting' && t.t0 !== null &&
+      now - t.t0 < CONFIG.receiptWaitMs / 1000) {
+      if (!compactsWaiting.has(key)) {
+        compactsWaiting.add(key)
+        await log($, 'compact receipt: the /compact at ' + shown +
+          ' waits for its record')
+      }
+      continue
+    }
+    if (typeof found === 'string') {
+      compactsDone.add(key)
+      const why = {
+        absent: 'its boundary is past the transcript\'s last ' +
+          COMPACT_TAIL / 1024 / 1024 + ' MiB',
+        none: 'no /compact record after its boundary',
+        waiting: 'its record was not written within ' +
+          CONFIG.receiptWaitMs / 1000 + 's',
+      }[found]
+      await log($, 'no /compact receipt: ' + why + ': ' + shown)
+      continue
+    }
+    const rows = rowLines(st, compactRow(st, { label: t.text,
+      preTokens: found.preTokens, outTokens: found.outTokens,
+      secs: found.durationMs === null ? null : found.durationMs / 1000 }),
+    bandCols, o.hide, o.hintInset)
+      .map((spans) => ({ scope: 'turn', spans }))
+    try {
+      await remember($, 'compacts', compactCommandKey(session, found.uuid),
+        key, 'compacts')
+      await remember($, 'compacts', key, { rows, boundary: t.ts,
+        command: found.uuid } satisfies FiledCompact, 'compacts')
+    } catch (err) {
+      const first = compactsFailing.get(key)
+      if (first === undefined) {
+        compactsFailing.set(key, now)
+        await log($, 'compact receipt: the /compact at ' + shown +
+          ' not written, tried again each refresh for up to ' +
+          CONFIG.receiptWaitMs / 1000 + 's', err)
+      } else if (now - first >= CONFIG.receiptWaitMs / 1000) {
+        compactsFailing.delete(key)
+        compactsDone.add(key)
+        await log($, 'no /compact receipt: it could not be written within ' +
+          CONFIG.receiptWaitMs / 1000 + 's: ' + shown, err)
+      }
+      continue
+    }
+    compactsFailing.delete(key)
+    compactsDone.add(key)
+    await log($, 'compact receipt: the /compact at ' + shown + ' filed, ' +
+      'its record ' + quote(found.uuid))
+  }
+}
+
+/** Whether a UserMessage row's text is a typed /compact's: `/compact`,
+ * with or without what it was told to keep. */
+function typedCompact(text: string): boolean {
+  const t = text.trim()
+  return t === '/compact' || t.startsWith('/compact ')
+}
+
+// Each /compact row's outcome logged, the receipt it leads to or none, so
+// each outcome of a row is logged once.
+const compactsMatched = new Set<string>()
 
 // The notifications logged as matched to a run, so each is logged once.
 const runsMatched = new Set<string>()
@@ -1903,6 +2087,51 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {row}
           {lines.map((l, i) => line(Text, l.spans, 'agentRun' + i))}
+        </Box>
+      )
+    } finally {
+      drawEnd(draw)
+    }
+  })
+
+  // A typed /compact: under Claude Code's row, its receipt (fileCompacts),
+  // found by the row's `requestId`, the uuid of the /compact's own record.
+  // Nothing for a row whose record no receipt is filed under: a /compact
+  // still running, or one the plugin did not hear, run before it loaded or
+  // with rows.compact.transcript false.  What the row leads to, a receipt
+  // or none, is logged once for each outcome, so a live check can hold the
+  // row's `requestId` against the record's uuid.  Drawn again when the
+  // options are read (configured) and when a receipt is filed
+  // (compactsFiled).
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    const draw = drawStart('UserMessage')
+    try {
+      const row = await drawNext(draw, () => next(e))
+      if (e.props.origin.kind !== 'unclassified' ||
+        !typedCompact(e.props.text)) return row
+      await read($, configured)
+      const o = await optionsFor($)
+      if (!o?.rows.compact.transcript) return row
+      await read($, compactsFiled)
+      const session = await $.session.id()
+      const key = await $.store.get(compactCommandKey(session, e.requestId))
+      const got = typeof key === 'string'
+        ? (await $.store.get(key)) as FiledCompact | undefined : undefined
+      const noted = got
+        ? 'is the record of the /compact at ' + quote(got.boundary)
+        : 'is the record of no /compact filed'
+      if (!compactsMatched.has(e.requestId + '\0' + noted)) {
+        compactsMatched.add(e.requestId + '\0' + noted)
+        void log($, 'compact receipt: row ' + quote(e.requestId) + ' ' +
+          noted).catch(() => {})
+      }
+      const lines = got?.rows ?? []
+      if (!lines.length) return row
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column">
+          {row}
+          {lines.map((l, i) => line(Text, l.spans, 'compact' + i))}
         </Box>
       )
     } finally {

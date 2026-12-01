@@ -103,11 +103,12 @@ export const OPTIONS = {
       //              (`-- INSERT -- ⏵⏵ auto mode on …`)
       // The tag lines have no live row: theirs is always "footer"; the
       // subagents hang in the band's tree: theirs is always "above".  A
-      // subagent's run has its receipt alone: always "footer", never live.
+      // subagent's run and a typed /compact have their receipts alone:
+      // always "footer", never live.
       "place": {
         "type": "enum",
         "items": ["above", "footer"],
-        "fixed": ["tag", "subagents", "agent-run"],
+        "fixed": ["tag", "subagents", "agent-run", "compact"],
       },
       //   "never"   — the plugin never draws it
       //   "running" — drawn while a turn runs, gone at its end
@@ -115,7 +116,7 @@ export const OPTIONS = {
       "live": {
         "type": "enum",
         "items": ["never", "running", "always"],
-        "fixed": ["agent-run"],
+        "fixed": ["agent-run", "compact"],
       },
       // Stamped into the transcript when the turn ends.
       // `fixed`: the rows whose value is the default's, whatever a
@@ -124,12 +125,12 @@ export const OPTIONS = {
     },
     // 🎤 turn, 🧵 agent, 🎮 session, the 🔻🔖 line under the prompt and
     // the receipt's 🔺🔖 line, the 💳 account row, the subagents' rows in
-    // the band's tree, and the receipt of each run of a subagent under
-    // its task notification.
+    // the band's tree, the receipt of each run of a subagent under its
+    // task notification, and the receipt of a typed /compact under it.
     "rows": ["turn", "agent", "session", "tag", "account", "subagents",
-      "agent-run"],
+      "agent-run", "compact"],
     "doc-table": null,
-    "doc": "Each row the plugin draws, 🎤 `turn`, 🧵 `agent`, 🎮 `session`, the 🔖 `tag` lines, the 💳 `account` row and the `subagents`' rows: `place`, whether it is drawn `above` the prompt or under Claude Code's `footer` line; `live`, whether it is drawn `never`, while a turn is `running` or `always`; and `transcript`, whether a turn's end stamps it into the transcript. Above the prompt the rows are a tree, 🎮 the root, then 🧵 with 🎤 and the subagents under it; under the footer line they go in one order: 💳, 🎤, 🧵, 🎮. The subagents are always above the prompt and always stamped, the receipt of a turn that ran any drawing them under 🧵, and `always` as shipped: between turns the running and paused ones stay in the tree, and the ended ones are left to the turn's receipt. `agent-run` is a subagent's own receipt, one row under the task notification of each run it finishes, a run continued with SendMessage its own: its figures from the agent's own records, stamped while its `transcript` is true; it has no live row, so its `place` is always `footer` and its `live` always `never`.",
+    "doc": "Each row the plugin draws, 🎤 `turn`, 🧵 `agent`, 🎮 `session`, the 🔖 `tag` lines, the 💳 `account` row and the `subagents`' rows: `place`, whether it is drawn `above` the prompt or under Claude Code's `footer` line; `live`, whether it is drawn `never`, while a turn is `running` or `always`; and `transcript`, whether a turn's end stamps it into the transcript. Above the prompt the rows are a tree, 🎮 the root, then 🧵 with 🎤 and the subagents under it; under the footer line they go in one order: 💳, 🎤, 🧵, 🎮. The subagents are always above the prompt and always stamped, the receipt of a turn that ran any drawing them under 🧵, and `always` as shipped: between turns the running and paused ones stay in the tree, and the ended ones are left to the turn's receipt. `agent-run` is a subagent's own receipt, one row under the task notification of each run it finishes, a run continued with SendMessage its own: its figures from the agent's own records, stamped while its `transcript` is true; it has no live row, so its `place` is always `footer` and its `live` always `never`. `compact` is a typed `/compact`'s receipt, one row under the `/compact` it was typed as: 💰 and 🧩 what the stamped receipt's 🎮 counts for the compaction, the tokens it read at the cache-read rate and its summary's estimated tokens at the output rate, 💰 marked `~` as an estimate, as 🧵 marks its own once it holds a compaction, and ⌛ how long it took, stamped for a `/compact` run while its `transcript` is true; it has no live row either, so its `place` is always `footer` and its `live` always `never`. An automatic compaction is billed in the receipt of the turn it landed in.",
   },
   "finished-within": {
     "type": "int",
@@ -296,6 +297,11 @@ export type Options = {
       readonly transcript: boolean;
     };
     readonly "agent-run": {
+      readonly place: Place;
+      readonly live: Live;
+      readonly transcript: boolean;
+    };
+    readonly compact: {
       readonly place: Place;
       readonly live: Live;
       readonly transcript: boolean;

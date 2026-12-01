@@ -42,6 +42,9 @@ export type World = {
   store: Map<string, unknown>
   // Each key the plugin set in `$.store`, oldest first, once per set.
   stored: string[]
+  // Keys whose next `$.store.set` fails, once each, as a write cut short;
+  // a failed set stores nothing and is not in `stored`.
+  failSet: Set<string>
   // Each status document the plugin filed in `$.state`, oldest first.
   docs: Dict[]
   // Each `spending` value the plugin wrote in `$.state`, oldest first.
@@ -114,8 +117,10 @@ export function world(on: On, run: (e: Run) => Ran = () => NO_GIT_HERE,
   const clock = mock.clock(on, { now: NOW * 1000 })
   const store = new Map<string, unknown>()
   const stored: string[] = []
+  const failSet = new Set<string>()
   on('store.get', ($, e) => ({ value: store.get(e.key) }))
   on('store.set', ($, e) => {
+    if (failSet.delete(e.key)) throw new Error('store.set failed: ' + e.key)
     store.set(e.key, e.value)
     stored.push(e.key)
     return { value: undefined }
@@ -302,6 +307,6 @@ export function world(on: On, run: (e: Run) => Ran = () => NO_GIT_HERE,
     ;(e.to === 'debug' ? debug : logged).push(e.text)
     return { value: undefined }
   })
-  return { files, store, stored, docs, spending, usage, debug, logged, clock, session,
+  return { files, store, stored, failSet, docs, spending, usage, debug, logged, clock, session,
     oauth, reads, lists, runs, made, mtimes, plugin, generation, writes }
 }

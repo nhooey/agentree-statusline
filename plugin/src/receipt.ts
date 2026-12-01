@@ -17,12 +17,15 @@
 //
 // Pure, as band.ts is: the clock is drawn in the TZ the edge sets.
 import {
-  E_PHASE_DONE, E_PHASE_END, E_TURN_AHEAD, E_TURN_PAST,
+  E_PHASE_DONE, E_PHASE_END, E_ROW_COMPACT, E_TURN_AHEAD, E_TURN_PAST,
 } from "./spec.ts";
 import type { Settings } from "./formatting.ts";
 import { span } from "./spans.ts";
 import type { Span } from "./spans.ts";
-import { W_CACHE_READ, W_CACHE_WRITE, _usd } from "./claude_records.ts";
+import {
+  P_CR, P_OUT, W_CACHE_READ, W_CACHE_WRITE, _usd, commandName, opensTurn,
+  summaryTokens,
+} from "./claude_records.ts";
 import type { AgentRec, Limits, Turn } from "./claude_records.ts";
 import { turnShares } from "./claude_calib.ts";
 import type { Accounting, Calib, Snapshot } from "./claude_calib.ts";
@@ -450,9 +453,112 @@ export function agentRunRow(st: Settings, run: AgentRun,
  * agent scope. */
 export function agentRunLines(st: Settings, row: Row | null, cols: number,
   hide: readonly string[], inset = 0): Span[][] {
+  return rowLines(st, row, cols, hide, inset);
+}
+
+/** A receipt of one row, a subagent run's or a typed /compact's, as drawn
+ * at `cols` under `hide`: the row on the band's fixed grid, `inset` columns
+ * in, each span dim, as the turn's receipt is drawn; none for no row, or
+ * for a hidden scope. */
+export function rowLines(st: Settings, row: Row | null, cols: number,
+  hide: readonly string[], inset = 0): Span[][] {
   if (row === null) return [];
   return drawRows(st, [row], cols, hide, inset).map((l) =>
     dimmed(inset ? [span(" ".repeat(inset)), ...l] : l));
+}
+
+/** A typed /compact's compaction: its `label`, the fold's turn's text,
+ * `/compact (manual)`; `preTokens`, what was fed to the summariser, as its
+ * boundary's `compactMetadata` says; `outTokens`, what the summariser
+ * wrote, estimated from its summary's text (summaryTokens); and `secs`,
+ * the boundary's `durationMs` in seconds, null for none. */
+export type Compaction = {
+  readonly label: string;
+  readonly preTokens: number;
+  readonly outTokens: number;
+  readonly secs: number | null;
+};
+
+/** A typed /compact's receipt as one row on the receipt's grid, at the
+ * turn scope.  Its label: 🤏, 🏁 and the compaction's own label.  Its
+ * cells, as the fold bills the compaction into the stamped receipt's 🎮:
+ * 💰 `preTokens` at the cache-read rate, P_CR, and `outTokens` at the
+ * output rate, P_OUT, marked "~", an estimate, as 🧵 marks its 💰 once it
+ * holds a compaction, since a compaction writes no usage record; 🧩 ▴
+ * `preTokens` weighted as a cache read and ▾ `outTokens`; and ⌛
+ * `secs`. */
+export function compactRow(st: Settings, c: Compaction): Row {
+  const cells: Cells = {
+    cost: CELLS.cost(st, c.preTokens * P_CR + c.outTokens * P_OUT, true),
+    tok: CELLS.tok(st, Math.trunc(W_CACHE_READ * c.preTokens), c.outTokens),
+    clock: CELLS.clock(st, c.secs),
+  };
+  // 🏁 a blank past the mark, as the stamped tree draws 🎤's ⚫ as 🏁.
+  const label = [
+    { path: "name.kind", spans: [span(E_ROW_COMPACT),
+      span(" " + E_PHASE_DONE), span(" ")], drop: 0 },
+    { path: "name.label", spans: [span(c.label, "F_BLU")], drop: 0 },
+  ];
+  return { scope: "turn", label, cells };
+}
+
+/** A typed /compact as its records tell it: the uuid of its own record;
+ * its boundary's `compactMetadata`, `preTokens` (0 for none) and
+ * `durationMs` (null for none); and `outTokens`, its summary's estimated
+ * tokens (summaryTokens), 0 with no summary. */
+export type CompactFound = {
+  readonly uuid: string;
+  readonly preTokens: number;
+  readonly outTokens: number;
+  readonly durationMs: number | null;
+};
+
+/** What follows the compact_boundary stamped `boundaryTs` in `records`,
+ * the transcript's in order: the typed /compact (CompactFound) whose own
+ * record, `<command-name>/compact`, Claude Code writes after the boundary,
+ * its summary and a caveat; "waiting" where the records end before it, as
+ * they do until it is written; "none" where another prompt, an answer or
+ * another boundary comes first; "absent" where the boundary is not in
+ * `records`.  The summary is the last compact summary between the
+ * boundary and the record, as the fold keeps the last. */
+export function compactCommand(records: readonly unknown[],
+  boundaryTs: string): CompactFound | "waiting" | "none" | "absent" {
+  let meta: Record<string, unknown> | null = null;
+  let outTokens = 0;
+  for (const rec of records) {
+    if (!rec || typeof rec !== "object") continue;
+    const r = rec as Record<string, unknown>;
+    if (r.isSidechain === true) continue;
+    const boundary = r.type === "system" && r.subtype === "compact_boundary";
+    if (meta === null) {
+      if (boundary && r.timestamp === boundaryTs) {
+        const md = r.compactMetadata;
+        meta = md && typeof md === "object"
+          ? md as Record<string, unknown> : {};
+      }
+      continue;
+    }
+    if (boundary || r.type === "assistant") return "none";
+    if (r.type !== "user") continue;
+    const content = (r.message as Record<string, unknown> | undefined)
+      ?.content;
+    if (r.isCompactSummary === true) {
+      if (typeof content === "string") outTokens = summaryTokens(content);
+      continue;
+    }
+    if (r.isMeta !== true && typeof content === "string" &&
+      commandName(content) === "/compact") {
+      if (typeof r.uuid !== "string" || !r.uuid) return "none";
+      const pre = Number(meta.preTokens);
+      const ms = meta.durationMs;
+      return { uuid: r.uuid, preTokens: Number.isFinite(pre) ? pre : 0,
+        outTokens,
+        durationMs: typeof ms === "number" && Number.isFinite(ms) && ms > 0
+          ? ms : null };
+    }
+    if (opensTurn(r)) return "none";
+  }
+  return meta === null ? "absent" : "waiting";
 }
 
 /** One of an agent's runs as notifiedRun matches it: when it ended, in
