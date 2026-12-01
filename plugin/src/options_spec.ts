@@ -102,27 +102,34 @@ export const OPTIONS = {
       //   "footer" — under Claude Code's footer line
       //              (`-- INSERT -- ⏵⏵ auto mode on …`)
       // The tag lines have no live row: theirs is always "footer"; the
-      // subagents hang in the band's tree: theirs is always "above".
+      // subagents hang in the band's tree: theirs is always "above".  A
+      // subagent's run has its receipt alone: always "footer", never live.
       "place": {
         "type": "enum",
         "items": ["above", "footer"],
-        "fixed": ["tag", "subagents"],
+        "fixed": ["tag", "subagents", "agent-run"],
       },
       //   "never"   — the plugin never draws it
       //   "running" — drawn while a turn runs, gone at its end
       //   "always"  — drawn while a turn runs, and kept after
-      "live": {"type": "enum", "items": ["never", "running", "always"]},
+      "live": {
+        "type": "enum",
+        "items": ["never", "running", "always"],
+        "fixed": ["agent-run"],
+      },
       // Stamped into the transcript when the turn ends.
       // `fixed`: the rows whose value is the default's, whatever a
       // file says; a file that sets another is warned about (Decided 16).
       "transcript": {"type": "bool", "fixed": ["account", "subagents"]},
     },
     // 🎤 turn, 🧵 agent, 🎮 session, the 🔻🔖 line under the prompt and
-    // the receipt's 🔺🔖 line, the 💳 account row and the subagents'
-    // rows in the band's tree.
-    "rows": ["turn", "agent", "session", "tag", "account", "subagents"],
+    // the receipt's 🔺🔖 line, the 💳 account row, the subagents' rows in
+    // the band's tree, and the receipt of each run of a subagent under
+    // its task notification.
+    "rows": ["turn", "agent", "session", "tag", "account", "subagents",
+      "agent-run"],
     "doc-table": null,
-    "doc": "Each row the plugin draws, 🎤 `turn`, 🧵 `agent`, 🎮 `session`, the 🔖 `tag` lines, the 💳 `account` row and the `subagents`' rows: `place`, whether it is drawn `above` the prompt or under Claude Code's `footer` line; `live`, whether it is drawn `never`, while a turn is `running` or `always`; and `transcript`, whether a turn's end stamps it into the transcript. Above the prompt the rows are a tree, 🎮 the root, then 🧵 with 🎤 and the subagents under it; under the footer line they go in one order: 💳, 🎤, 🧵, 🎮. The subagents are always above the prompt and always stamped, the receipt of a turn that ran any drawing them under 🧵, and `always` as shipped: between turns the running and paused ones stay in the tree, and the ended ones are left to the turn's receipt.",
+    "doc": "Each row the plugin draws, 🎤 `turn`, 🧵 `agent`, 🎮 `session`, the 🔖 `tag` lines, the 💳 `account` row and the `subagents`' rows: `place`, whether it is drawn `above` the prompt or under Claude Code's `footer` line; `live`, whether it is drawn `never`, while a turn is `running` or `always`; and `transcript`, whether a turn's end stamps it into the transcript. Above the prompt the rows are a tree, 🎮 the root, then 🧵 with 🎤 and the subagents under it; under the footer line they go in one order: 💳, 🎤, 🧵, 🎮. The subagents are always above the prompt and always stamped, the receipt of a turn that ran any drawing them under 🧵, and `always` as shipped: between turns the running and paused ones stay in the tree, and the ended ones are left to the turn's receipt. `agent-run` is a subagent's own receipt, one row under the task notification of each run it finishes, a run continued with SendMessage its own: its figures from the agent's own records, stamped while its `transcript` is true; it has no live row, so its `place` is always `footer` and its `live` always `never`.",
   },
   "finished-within": {
     "type": "int",
@@ -284,6 +291,11 @@ export type Options = {
       readonly transcript: boolean;
     };
     readonly subagents: {
+      readonly place: Place;
+      readonly live: Live;
+      readonly transcript: boolean;
+    };
+    readonly "agent-run": {
       readonly place: Place;
       readonly live: Live;
       readonly transcript: boolean;

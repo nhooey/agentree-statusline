@@ -371,7 +371,10 @@ drawn at `cols` under the `--hide` patterns in a `phase`, with `rate`, the 🛫
 the plugin works out itself and passes in; each `receipt` case is a cost document
 at `cols` under `hide`, with the 📦 🌿 of the status document named by
 `workspace`, which stands for the band's last one; each `start` case is a
-status document's start line. Out come the spans of each row; the first case
+status document's start line; each `agent_run` case is an agent's file of the
+[subagent sessions](#subagent-row-cases) read whole as one run and drawn as
+its receipt under its task notification, every agent at 155 columns and
+`01-mixed`'s `d1` at each width and under each hide set. Out come the spans of each row; the first case
 of each kind in a file also has its rows joined into escape codes, since
 `fixtures/formatting/spans.json` pins the joining for the rest. The matrix is
 200, 155, 120 and 80 columns, both phases, three hide sets at 155 and a 🛫 at
@@ -381,8 +384,8 @@ corpus's at every width and the rest at 160 columns. HOME is `${HOME}`,
 the placeholder the documents' paths are written
 under, and each clock is drawn in the document's own zone. `unknown.json`
 holds the whole matrix. The other profiles hold a sample, the cases a profile
-can change: each status document at 155 columns in both phases, and every
-receipt, profiles whose samples come out the same sharing one file
+can change: each status document at 155 columns in both phases, every
+receipt and every agent run, profiles whose samples come out the same sharing one file
 (`iterm-tmux.json`); a padded icon is a cell's, not a width's. The start and
 account cases, which no profile changes, are written once.
 

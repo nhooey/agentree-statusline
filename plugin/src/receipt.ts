@@ -22,9 +22,12 @@ import {
 import type { Settings } from "./formatting.ts";
 import { span } from "./spans.ts";
 import type { Span } from "./spans.ts";
-import type { Turn } from "./claude_records.ts";
+import { W_CACHE_READ, W_CACHE_WRITE, _usd } from "./claude_records.ts";
+import type { AgentRec, Limits, Turn } from "./claude_records.ts";
 import { turnShares } from "./claude_calib.ts";
-import type { Accounting } from "./claude_calib.ts";
+import type { Accounting, Calib, Snapshot } from "./claude_calib.ts";
+import { agentLabel } from "./agent_row.ts";
+import { agentShares } from "./subagent_tasks.ts";
 import {
   decodeLimits, decodeTranscript, decodeTurn, readAccounting,
 } from "./figures.ts";
@@ -317,6 +320,125 @@ export function withEngineDuration(all: Dict, durationMs: number): Dict {
   const t = [...turns];
   t[i] = { ...turns[i], dur_s: dur };
   return { ...fig, turns: t, accounting: { ...acc, turns: accTurns } };
+}
+
+/** One run of a subagent, as its receipt bills it: the agent's `id`, its
+ * sidecar's JSON (`meta`, null for none), the run's billed `records` in
+ * its file's order (agentRunRecords), and how long the run took,
+ * turn.complete's `durationMs`. */
+export type AgentRun = {
+  readonly id: string;
+  readonly meta: Dict | null;
+  readonly records: readonly AgentRec[];
+  readonly durationMs: number;
+};
+
+/** The run's own records of `records`, an agent file's billed records
+ * (agentRecordsOf): those past `after`, the offset in the file where the
+ * agent's run before ended (agentRunEnd), 0 for its first run.  An agent
+ * continued with SendMessage appends its next run to the same file. */
+export function agentRunRecords(records: readonly AgentRec[], after: number):
+  AgentRec[] {
+  return records.filter((r) => r.offset > after);
+}
+
+/** Where a run of `records` ends in its file, the offset after its last
+ * record; `after` for a run with none. */
+export function agentRunEnd(records: readonly AgentRec[], after: number):
+  number {
+  return records.reduce((end, r) => Math.max(end, r.offset), after);
+}
+
+/** A subagent's name on its receipt, as the panel names one from its
+ * sidecar: its description, else its type, else its id. */
+export function agentRunName(id: string, meta: Dict | null): string {
+  const text = (v: unknown): string => typeof v === "string" ? v.trim() : "";
+  return text(meta?.description) || text(meta?.agentType) || id;
+}
+
+/** A subagent's run as one row on the receipt's grid, at the agent scope.
+ * Its label as the band's stamped tree draws an agent that ended: the
+ * kind its sidecar's type gives, 🏁, and its name (agentRunName).  Its
+ * cells are 🎤's, from the run's own records, each priced at its own
+ * model as the panel prices them: 💰 the dollars, 🧩 ▴ the weighted input
+ * and ▾ the output, 🎯 the share of the input read from the cache, ⌛
+ * `durationMs`, 🤖 🔧 🚦 the model's and the tools' seconds (splitClock's,
+ * on each record) and the rest of the run, 🔋 🪫 the run's shares of the
+ * plan windows under `plan`'s reading, worked out over `calib` and `snap`
+ * as the panel works out an agent's, and 💾 the lines its tool results
+ * wrote.  No ⌛ for a duration that is not a positive number, the split
+ * then drawn against the model's and the tools' seconds alone.  null for
+ * a run that billed nothing. */
+export function agentRunRow(st: Settings, run: AgentRun,
+  plan: Pick<Limits, "session_pct" | "weekly_pct">, calib: Calib | null,
+  snap: Snapshot | null): Row | null {
+  const recs = run.records;
+  if (!recs.length) return null;
+  const sum = (f: (r: AgentRec) => number): number => addUp(recs.map(f));
+  const parts = recs.map((r): [number | null, number] =>
+    [r.epoch, addUp(_usd(r.model, r.fresh, r.cache_write, r.cache_read,
+      r.out))]);
+  const read = sum((r) => r.cache_read);
+  const modelS = sum((r) => r.model_s);
+  const toolS = sum((r) => r.tool_s);
+  const secs = Number.isFinite(run.durationMs) && run.durationMs > 0
+    ? run.durationMs / 1000 : null;
+  const shares = agentShares({ parts }, calib, snap);
+  const cells: Cells = {
+    cost: CELLS.cost(st, addUp(parts.map(([, usd]) => usd))),
+    tok: CELLS.tok(st, sum((r) => r.fresh + W_CACHE_WRITE * r.cache_write +
+      W_CACHE_READ * r.cache_read), sum((r) => r.out)),
+    cache: CELLS.cache(st, cacheRate(read,
+      sum((r) => r.fresh + r.cache_write + r.cache_read))),
+    clock: CELLS.clock(st, secs),
+    split: CELLS.split(st, secs ?? modelS + toolS, modelS, toolS),
+    five: CELLS.five(st, plan.session_pct, shares.sess),
+    week: CELLS.week(st, plan.weekly_pct, shares.week),
+    diff: CELLS.diff(st, sum((r) => r.lines_added),
+      sum((r) => r.lines_removed)),
+  };
+  // A finished agent's label as stampedNodes draws it: 🏁 for its ⚫, a
+  // blank past its kind glyph, as the tree sets a row's head alone.
+  const task = { id: run.id, name: "", type: "local_agent",
+    status: "completed", label: "",
+    description: agentRunName(run.id, run.meta) };
+  const label = agentLabel(st, task, null, run.meta ?? {}, false, 0, 0, null,
+    true, 0).map((p) => {
+    if (p.path !== "name.kind") return p;
+    const [glyph, ...rest] = p.spans.map((s) => ({ ...s,
+      text: s.text.replace(E_PHASE_END, E_PHASE_DONE) }));
+    return { ...p, spans: [glyph, span(" "), ...rest] };
+  });
+  return { scope: "agent", label, cells };
+}
+
+/** A subagent run's receipt as drawn at `cols` under `hide`: its row
+ * (agentRunRow) on the band's fixed grid, `inset` columns in, each span
+ * dim, as the turn's receipt is drawn; none for no row, or for a hidden
+ * agent scope. */
+export function agentRunLines(st: Settings, row: Row | null, cols: number,
+  hide: readonly string[], inset = 0): Span[][] {
+  if (row === null) return [];
+  return drawRows(st, [row], cols, hide, inset).map((l) =>
+    dimmed(inset ? [span(" ".repeat(inset)), ...l] : l));
+}
+
+/** Which of an agent's runs, in the order they finished, a task
+ * notification of that agent reports on, by its index: with the
+ * notification's `durationMs`, the run whose own duration is nearest it,
+ * the earlier on a tie; with none, the agent's only run.  -1 where none
+ * is: no run, or several and no duration to tell them apart. */
+export function notifiedRun(runs: readonly { readonly durationMs: number }[],
+  durationMs: number | undefined): number {
+  if (durationMs === undefined || !Number.isFinite(durationMs)) {
+    return runs.length === 1 ? 0 : -1;
+  }
+  let best = -1;
+  runs.forEach((r, i) => {
+    if (best < 0 || Math.abs(r.durationMs - durationMs) <
+      Math.abs(runs[best].durationMs - durationMs)) best = i;
+  });
+  return best;
 }
 
 /** A share of a plan window as a figures document gives it, a number or

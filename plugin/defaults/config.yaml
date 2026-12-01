@@ -66,6 +66,10 @@ rows:
   # transcript always true: the receipt of a turn that ran any stamps
   # them all under 🧵.
   subagents: {place: above,  live: always,  transcript: true}
+  # A subagent's own receipt: one row under the task notification of
+  # each run it finishes, its figures from its own records.  It has no
+  # live row: its place is always "footer" and its live always "never".
+  agent-run: {place: footer, live: never,   transcript: true}
 # How many seconds a tree row that finished, a subagent or a background
 # shell or Monitor, stays drawn where it stood, ended, its parents with
 # it, before it goes.  Counted from when it finished; 0 drops it at

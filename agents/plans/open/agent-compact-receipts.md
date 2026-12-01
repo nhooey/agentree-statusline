@@ -7,8 +7,8 @@ kind: end-state
 # Receipts for a subagent's run and a typed /compact
 
 Approved to build. Its steps are `AR1` … `AR5` in
-[The build order](#the-build-order): `AR1` is done, and `AR2` to `AR5` are
-open.
+[The build order](#the-build-order): `AR1` to `AR3` are done, and `AR4` and
+`AR5` are open.
 
 ## Why
 
@@ -54,7 +54,10 @@ in a `ToolResult` of its own. A `/compact` draws no `CommandOutput`.
 
 An agent continued with SendMessage finishes again under the same
 `agentId`; each run is filed under the `agentId` and its count of
-finishes, and drawn under the notification of that run.
+finishes, and drawn under the notification of that run: the run whose
+`turn.complete` `durationMs` is nearest the notification's
+`task.durationMs`, or with none given, the agent's only run. A run bills
+the records of the agent's file past where its run before ended.
 
 ## When each is filed
 
@@ -69,9 +72,9 @@ finishes, and drawn under the notification of that run.
 ## Options
 
 `rows.agent-run` and `rows.compact`, each with `transcript` only, both
-`true` by default, in `spec/options.yaml`, the defaults file, both ports'
-options and `docs/options.md`. The Python port reads them and draws
-nothing for them: its Stop hook's receipt is the main thread's alone.
+`true` by default, in `plugin/src/options_spec.ts`, the defaults file and
+`docs/options.md`; their `place` is always `footer` and their `live`
+always `never`.
 
 ## The build order
 
@@ -81,13 +84,13 @@ nothing for them: its Stop hook's receipt is the main thread's alone.
    above. A subagent's end raises `turn.complete` with its `agentId`,
    `reason` `answer` and `durationMs`, about a second before its
    notification draws.
-2. **`AR2`, a subagent's figures.** A pure function in `plugin/src/receipt.ts`
-   from an agent's records to its row, with row cases from fixture agent
-   files.
-3. **`AR3`, a subagent's receipt.** Filed on `turn.complete` with
-   `agentId`; drawn under the notification; the
-   options; harness tests for an agent's notification, and for an agent continued
-   with SendMessage.
+2. **`AR2`, a subagent's figures.** Done: `agentRunRow` in
+   `plugin/src/receipt.ts`, from a run's records to its row, with the
+   `agent_run` row cases from the subagent sessions' agent files.
+3. **`AR3`, a subagent's receipt.** Done: filed on `turn.complete` with
+   `agentId` (`fileAgentRun` in `register.tsx`); drawn under the
+   notification; `rows.agent-run`; harness tests for an agent's
+   notification, and for an agent continued with SendMessage.
 4. **`AR4`, the `/compact` receipt.** Filed and drawn as above, with a
    harness test. It needs only `AR1`, but starts after `AR3` lands, since
    both change how `register.tsx` files and draws a receipt.
@@ -101,5 +104,5 @@ nothing for them: its Stop hook's receipt is the main thread's alone.
 
 `plugin/hooks/register.tsx` (filing and drawing), `plugin/src/receipt.ts` (the
 rows), `plugin/hooks/transcripts.ts` (an agent's records by id),
-`spec/options.yaml` and its generated files, `plugin/defaults/config.yaml`,
+`plugin/src/options_spec.ts`, `plugin/defaults/config.yaml`,
 `plugin/plugin-tests/band.test.ts`, `docs/layout.md`, `docs/options.md`.

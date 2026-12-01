@@ -6,13 +6,13 @@
 import type { EngineInterface } from 'claude-code'
 
 import {
-  _agentDir, _agentStatePath, _recordsOf, agentLabelOfMeta, agentOffsetsOf,
-  agentReadingOf, agentRecordsOf, foldAgentBytes, newAgentFold,
-  transcriptFoldWith, turnsFinish, turnsFoldWith,
+  _agentDir, _agentStatePath, _recordsOf, agentLabelId, agentLabelOfMeta,
+  agentOffsetsOf, agentReadingOf, agentRecordsOf, foldAgentBytes,
+  newAgentFold, transcriptFoldWith, turnsFinish, turnsFoldWith,
 } from '../src/claude_records.ts'
 import { cmpStr, joinPath } from '../src/exact.ts'
 import type {
-  AgentFold, AgentReading, Turn, TurnsFold,
+  AgentFold, AgentReading, AgentRec, Turn, TurnsFold,
 } from '../src/claude_records.ts'
 import {
   FOLD_CHECK_BYTES, FOLD_PART_BYTES, foldHeadOf, foldMain, foldOfSaved,
@@ -692,6 +692,20 @@ export function agentFolds(paths: readonly string[]): Map<string, AgentFold> {
     if (got) out.set(p, got.fold)
   }
   return out
+}
+
+/** The agent `id`'s billed records, agentRecordsOf over its file alone,
+ * each file of the session whose transcript is `transcript` read on as
+ * agentReadings reads them, with its file's path and its sidecar's JSON
+ * (null for none); null where the session holds no file of that agent's. */
+export async function agentRecordsById($: $, transcript: string,
+  id: string): Promise<{ path: string; records: AgentRec[];
+    meta: Dict | null } | null> {
+  const got = (await agentReadings($, transcript))
+    .find(([path]) => agentLabelId(path) === id)
+  if (got === undefined) return null
+  return { path: got[0], records: agentRecordsOf([got]),
+    meta: await sidecarOf($, got[0]) }
 }
 
 /** The `.meta.json` sidecar beside agent file `path`, as JSON, read once
