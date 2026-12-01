@@ -1,5 +1,5 @@
 ---
-title: SM4 A turn's receipt: the stamp's decisions as a pure step
+title: "SM4 A turn's receipt: the stamp's decisions as a pure step"
 state: proposed
 kind: implementation
 part-of: refactor

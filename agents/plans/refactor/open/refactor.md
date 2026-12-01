@@ -1,5 +1,5 @@
 ---
-title: Refactor: typed lifecycles, one transition each, plain TypeScript
+title: "Refactor: typed lifecycles, one transition each, plain TypeScript"
 state: proposed
 kind: end-state
 ---
@@ -63,9 +63,9 @@ panel from the plugin" (396eaad, `TF4`) moves the subagent ones into
 
 | Id | Machine | Where the states live | Main problem |
 | --- | --- | --- | --- |
-| `SM1` | [A subagent's status](agent-status.md) | `task.status`, a `string` in a `Dict` | "live" decided in 11 places, 5 ways |
+| `SM1` | [A subagent's status](../closed/agent-status.md) | `task.status`, a `string` in a `Dict` | "live" decided in 11 places, 5 ways |
 | `SM2` | [The fold states: ETA, span, turn gate](fold-tuples.md) | `EtaState`, `SpanState`, `TurnGate` tuples | positional, mutated in place |
-| `SM3` | [The main thread's turn, in the hooks](turn-life.md) | `turnRunning`, `held`, `pending`, `opened` | four variables, one state |
+| `SM3` | [The main thread's turn, in the hooks](../closed/turn-life.md) | `turnRunning`, `held`, `pending`, `opened` | four variables, one state |
 | `SM4` | [A turn's receipt](receipt-stamping.md) | the poll loop's locals, `stamping`, store keys | transitions inline in a 90-line loop |
 | `SM5` | [A fold read on from its save](fold-resume.md) | `Folded`, `AgentFold.pos`, inbox `Kept` | piece loop 3×, slot save 2× |
 | `SM6` | [A reading fetched with backoff](fetch-backoff.md) | `Kept` `{fetched_at, retry_at, failures}` | two backoffs, freshness written 4× |
@@ -106,12 +106,12 @@ beside the ones its row names.
 | 1 | 6 | [SM11 Single flights and caches](single-flight.md) | S | 2.5M | $2.50 | 5 |
 | 1 | 7 | [SM2 The fold states as records](fold-tuples.md) | M | 4M | $4 | — |
 | 2 | 1 | [RF5 `register.tsx` split](split-register.md) | M | 4M | $4 | — |
-| 2 | 2 | [SM3 The main thread's turn](turn-life.md) | M | 4M | $4 | 3 |
+| 2 | 2 | [SM3 The main thread's turn](../closed/turn-life.md) | M | 4M | $4 | 3 |
 | 2 | 3 | [SM4 A turn's receipt](receipt-stamping.md) | M | 3M | $3 | 2 |
 | 3 | 1 | [RF1 Over-wide exports](dead-exports.md) | S | 1.5M | $1.50 | — |
 | 3 | 2 | [RF3 Typed agent tasks and document](typed-documents.md) | L | 8M | $8 | — |
-| 3 | 3 | [SM1 A subagent's status](agent-status.md) | M | 5M | $5 | — |
-| 3 | 4 | [SM1b A parked agent keeps its fold](parked-folds.md) | S | 1M | $1 | 5 |
+| 3 | 3 | [SM1 A subagent's status](../closed/agent-status.md) | M | 5M | $5 | — |
+| 3 | 4 | [SM1b A parked agent keeps its fold](../closed/parked-folds.md) | S | 1M | $1 | 5 |
 | 3 | 5 | [SM9 What a thread is doing](thread-mode.md) | S | 2M | $2 | 4 |
 | 3 | 6 | [SM8 An ETA's reading](eta-reading.md) | M | 3M | $3 | — |
 | 3 | 7 | [RF7 The band's modules](band-boundaries.md) | M | 4M | $4 | — |
@@ -128,7 +128,7 @@ beside the ones its row names.
 - **Wave 2 before wave 3:** RF3 types what `register.tsx` reads.
 - **RF1 first in wave 3:** it clears what later nodes would otherwise
   type.
-- **SM1b changes behaviour;** the rest go on without it.
+- **SM1b changes no fixture.**
 - **RF6** is about eight PRs, one module each, smallest first, and can
   start on the modules RF3 and RF7 do not touch (`credits.ts`,
   `spending.ts`, `claude_sources.ts`, `sources.ts`) as soon as RF4 is in.

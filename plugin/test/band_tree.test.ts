@@ -23,6 +23,7 @@ import {
 } from "../src/subagent_tasks.ts";
 import { inboxCounts } from "../src/claude_records_node.ts";
 import type { TreeTask } from "../src/subagent_tasks.ts";
+import type { Eta } from "../src/agent_row.ts";
 import {
   bgName, bgPath, bgText, drawnAgents, foldShut, foldsKey, foldsStale, heldFolds,
   keptFolds,
@@ -920,11 +921,13 @@ test("🎮's 📦 🌿 🔀 link to the repository, its branch and its pull " +
 
 /** A task of the tree with id `id` and status `status`, its last record
  * `ago` seconds before NOW, started by `parent` ("" for 🧵), with the
- * background tasks `background` its transcript has not heard the end of. */
+ * background tasks `background` its transcript has not heard the end of
+ * and the ETA `eta` as the records carry it (Eta): [epoch, seconds left]
+ * off its last report, [] for none yet, null for no transcript. */
 function pruneTask(id: string, status: string, ago: number, parent = "",
-  background: unknown[] = []): TreeTask {
+  background: unknown[] = [], eta: Eta = null): TreeTask {
   return { task: { id, status, startTime: (NOW - 3600) * 1000 },
-    usage: { last_seen: NOW - ago, last_epoch: NOW - ago, eta: null,
+    usage: { last_seen: NOW - ago, last_epoch: NOW - ago, eta,
       background },
     meta: parent ? { parentAgentId: parent } : {},
     shares: { sess: null, week: null }, progress: "" };
@@ -936,28 +939,33 @@ function pruneAgents(tasks: TreeTask[]) {
   return { tasks, limits: LIMITS, now: NOW, turnStart: null, linger: 120 };
 }
 
-test("a fold goes once the tree no longer draws its row: a paused agent, " +
-  "one finished within finished-within and one over an agent at work " +
-  "keep theirs", () => {
+test("a fold goes once the tree no longer draws its row: an agent paused " +
+  "on a shell or on its ETA, one finished within finished-within and one " +
+  "over an agent at work keep theirs", () => {
   const drawn = drawnAgents(pruneAgents([
     pruneTask("run", "running", 5),
     // Completed with a background shell running: 🟡 paused.
     pruneTask("paused", "completed", 3000, "", [["bsh1", "bash"]]),
+    // Completed with 600 seconds left on its ETA: 🟡 paused.
+    pruneTask("eta", "completed", 3000, "", [], [NOW - 3000, 3600]),
     // Completed 30 seconds ago, inside finished-within.
     pruneTask("fresh", "completed", 30),
     // Killed long ago, drawn for the agent at work under it.
     pruneTask("parent", "killed", 3000),
     pruneTask("kid", "running", 5, "parent"),
-    // Completed past finished-within, with nothing under it.
+    // Completed past finished-within, with nothing under it, its ETA run
+    // out or never given.
+    pruneTask("spent", "completed", 3000, "", [], [NOW - 3000, 60]),
     pruneTask("old", "completed", 3000),
     pruneTask("failed", "failed", 3000)]));
   assert.deepEqual([...drawn].sort(),
-    ["fresh", "kid", "parent", "paused", "run"]);
+    ["eta", "fresh", "kid", "parent", "paused", "run"]);
   const folds = { session: true, main: false, run: true, paused: true,
-    fresh: true, parent: true, kid: false, old: true, failed: true,
-    gone: true };
+    eta: true, fresh: true, parent: true, kid: false, spent: true,
+    old: true, failed: true, gone: true };
   assert.deepEqual(pruneFolds(folds, drawn), { session: true, main: false,
-    run: true, paused: true, fresh: true, parent: true, kid: false });
+    run: true, paused: true, eta: true, fresh: true, parent: true,
+    kid: false });
   // Nothing to drop: the same folds back.
   const kept = { session: true, paused: false };
   assert.equal(pruneFolds(kept, drawn), kept);
