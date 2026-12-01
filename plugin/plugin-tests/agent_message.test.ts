@@ -131,7 +131,10 @@ function world(on: On): World {
 
 const agent = (id: string, type: string, description: string,
   status: AgentInfo['status'] = 'running', name?: string): AgentInfo =>
-  ({ id, type, description, status, ...name ? { name } : {} })
+  ({ id, type, description, status, kind: 'local_agent',
+    taskStatus: 'running', label: description, startTime: 0, cwd: '/work',
+    tokenCount: 0, tokenSamples: [], hasRow: true,
+    ...name ? { name } : {} })
 
 const FROM: RenderPropsOf['UserMessage'] = {
   text: TEXT, isExpanded: false, origin: { kind: 'unclassified' },

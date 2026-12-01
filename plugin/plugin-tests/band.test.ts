@@ -4028,9 +4028,15 @@ async function clickBand($: any, w: World) {
   return { band, want }
 }
 
-const PARENT: AgentInfo = { id: 'p1', type: 'Explore', name: 'Parent',
+/** What an agent of the list carries beyond what PARENT and KID give. */
+const LISTED: Omit<AgentInfo, 'id' | 'type' | 'description' | 'status'> = {
+  kind: 'local_agent', taskStatus: 'running', label: '',
+  startTime: NOW * 1000, cwd: CWD, tokenCount: 0, tokenSamples: [],
+  hasRow: true }
+
+const PARENT: AgentInfo = { ...LISTED, id: 'p1', type: 'Explore', name: 'Parent',
   description: 'Look about', status: 'running' }
-const KID: AgentInfo = { id: 'c1', type: 'Explore', name: 'Kid',
+const KID: AgentInfo = { ...LISTED, id: 'c1', type: 'Explore', name: 'Kid',
   description: 'Look closer', status: 'running', parentId: 'p1' }
 
 test('a press on a fold mark folds its row and opens it again', async ($,
@@ -4091,11 +4097,6 @@ function panelRows(on: On): Map<string, boolean> {
   })
   return seen
 }
-
-/** What an agent of the list carries beyond what PARENT and KID give. */
-const LISTED = { kind: 'local_agent', taskStatus: 'running', label: '',
-  startTime: NOW * 1000, cwd: CWD, tokenCount: 0, tokenSamples: [],
-  hasRow: true } as const
 
 /** The agent panel's row of `a` on `surface`, mounted as Claude Code asks
  * for it: shown, among the rows of `PANEL_IDS`. */
