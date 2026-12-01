@@ -53,7 +53,7 @@ export const STATE_KINDS = {
     "prefix": "claude-main-fold-",
     "key": ["transcript"],
     "suffix": "",
-    "format": 11,
+    "format": 12,
     "part_bytes": 1000000,
     "check_bytes": 4096,
   },
@@ -73,7 +73,7 @@ export const STATE_KINDS = {
     "prefix": "claude-agent-fold-",
     "key": ["transcript"],
     "suffix": "",
-    "format": 7,
+    "format": 8,
     "check_bytes": 4096,
   },
   // The agent panel's inbox: for each file of a session that can send

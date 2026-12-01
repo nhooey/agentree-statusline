@@ -45,6 +45,13 @@ function dict(m: ReadonlyMap<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(m);
 }
 
+/** The background tasks of the records at `p`, each scanned. */
+function scanned(p: string): cr.BgTasks {
+  const tasks: cr.BgTasks = new Map();
+  for (const r of cr._records(p)) cr.scanBackground(r, tasks);
+  return tasks;
+}
+
 function indicesKept(p: string): number[] {
   const recs = cr._records(p);
   const kept = new Set(cr._dedupeUsage(recs));
@@ -86,16 +93,19 @@ const RUN: Record<string, (c: Case) => unknown> = {
     return [cr.toolSpans(cr._records(c.args[0]), blocked), blocked];
   },
   agent_diff: (c) => cr.agentDiff(cr._records(c.args[0])),
-  scan_background: (c) => {
-    const open = new Map<string, string>();
-    for (const r of cr._records(c.args[0])) cr.scanBackground(r, open);
-    return [...open];
-  },
+  scan_background: (c) => cr.openKinds(scanned(c.args[0])),
   scan_background_info: (c) => {
-    const open = new Map<string, string>();
-    const info: cr.BgInfo = new Map();
-    for (const r of cr._records(c.args[0])) cr.scanBackground(r, open, info);
-    return [[...open], cr.bgInfoJson(info)];
+    const tasks = scanned(c.args[0]);
+    // [key, label, start, command, output] of each call waiting on its
+    // result and each open task, in the order each came into its phase.
+    const info: unknown[] = [];
+    for (const [k, t] of tasks) {
+      if (t.phase === "call") info.push([k, t.label, null, t.command, ""]);
+      else if (t.phase === "open") {
+        info.push([k, t.label, t.start, t.command, t.output]);
+      }
+    }
+    return [cr.openKinds(tasks), info];
   },
   scan_agent_end: (c) => {
     const ends = new Map<string, number>();
@@ -319,16 +329,11 @@ test("the session's name and colour are the latest records' own", () => {
 
 // inputs/background.jsonl: a shell with a description keeps its whole
 // command on one line and the output file its call's result names, a
-// Monitor the first its notifications name, and the plugin's own BgEnded
-// keeps both for a task once it has closed.
+// Monitor the first its notifications name, and a closed task keeps both.
 test("a background task keeps its command and output file, open and " +
   "closed", () => {
-  const records = cr._records(path.join(DIR, "inputs/background.jsonl"));
-  const open = new Map<string, string>();
-  const info: cr.BgInfo = new Map();
-  const ended: cr.BgEnded = new Map();
-  for (const r of records) cr.scanBackground(r, open, info, ended);
-  const tasks = cr.backgroundTasks(open, info);
+  const bg = scanned(path.join(DIR, "inputs/background.jsonl"));
+  const tasks = cr.backgroundTasks(bg);
   const b4 = tasks.find((t) => t.id === "b4")!;
   assert.equal(b4.label, "Run the tests");
   assert.equal(b4.command, "npm test -- --watch ⏎ && echo done");
@@ -342,29 +347,34 @@ test("a background task keeps its command and output file, open and " +
   // Closed: b4's notification after it, at a stamp.
   cr.scanBackground({ type: "user", timestamp: "2026-08-17T20:55:00.000Z",
     message: { content: "<task-notification><task-id>b4</task-id>" +
-      "<status>completed</status></task-notification>" } }, open, info,
-  ended);
-  const gone = cr.endedTasks(ended).find((t) => t.id === "b4")!;
+      "<status>completed</status></task-notification>" } }, bg);
+  const gone = cr.endedTasks(bg).find((t) => t.id === "b4")!;
   assert.equal(gone.command, b4.command);
   assert.equal(gone.output, b4.output);
-  assert.equal(open.has("b4"), false);
+  assert.equal(cr.backgroundTasks(bg).some((t) => t.id === "b4"), false);
 });
+
+/** An open task of kind `kind` with nothing known of it. */
+function running(kind: cr.BgKind): cr.BgEntry {
+  return { phase: "open", kind, label: "", start: null, command: "",
+    output: "", last: "" };
+}
 
 // A Monitor's event is the watched stream's own text: one that quotes the
 // expiry line, as a Monitor tailing a transcript would, leaves it open,
 // and Claude Code's own expiry, which opens the event, closes it.
 test("a Monitor closes on its expiry, not on an event quoting it", () => {
-  const open = new Map<string, string>([["m7", "monitor"]]);
+  const bg: cr.BgTasks = new Map([["m7", running("monitor")]]);
   const note = (event: string) => ({ type: "user",
     timestamp: "2026-08-17T20:55:00.000Z", message: { content:
       "<task-notification><task-id>m7</task-id><summary>Monitor event: " +
       "\"x\"</summary><event>" + event + "</event></task-notification>" } });
   cr.scanBackground(note("grep hit: [Monitor expired after 30m with 1 " +
-    "event delivered."), open);
-  assert.equal(open.has("m7"), true);
+    "event delivered."), bg);
+  assert.equal(bg.get("m7")?.phase, "open");
   cr.scanBackground(note("[Monitor expired after 30m with 1 event " +
-    "delivered. Re-arm it if you still need the watch.]"), open);
-  assert.equal(open.has("m7"), false);
+    "delivered. Re-arm it if you still need the watch.]"), bg);
+  assert.equal(bg.get("m7")?.phase, "closed");
 });
 
 // The summary's exit code, as Claude Code words it for a shell and a
@@ -390,42 +400,39 @@ test("a task's exit code is its notification's summary's last", () => {
 });
 
 // A Monitor's latest event's last line is its row's text, kept while it
-// is open and onto its BgEnded once it closes; a shell's notification and
-// a closed task's set none.  A shell's exit code goes onto its BgEnded.
+// is open and once it closes; a shell's notification and a closed task's
+// set none.  A shell's exit code goes onto its closed row.
 test("a Monitor keeps its latest event's last line, and a shell its exit " +
   "code once it closes", () => {
-  const open = new Map<string, string>([["m1", "monitor"], ["b1", "bash"]]);
-  const info: cr.BgInfo = new Map();
-  const ended: cr.BgEnded = new Map();
-  const events: cr.BgEvents = new Map();
+  const bg: cr.BgTasks = new Map([["m1", running("monitor")],
+    ["b1", running("bash")]]);
   const note = (body: string) => ({ type: "user",
     timestamp: "2026-08-17T20:55:00.000Z", message: { content:
       "<task-notification>" + body + "</task-notification>" } });
-  const scan = (body: string) =>
-    cr.scanBackground(note(body), open, info, ended, events);
+  const scan = (body: string) => cr.scanBackground(note(body), bg);
   scan("<task-id>m1</task-id><summary>Monitor event: \"ci\"</summary>" +
     "<event>lint &amp; test\n\x1b[32mgreen\x1b[0m &lt;3\n\n</event>");
-  assert.equal(events.get("m1"), "green <3");
-  assert.equal(cr.backgroundTasks(open, info, events)
-    .find((t) => t.id === "m1")!.last, "green <3");
-  assert.equal(cr.backgroundTasks(open, info, events)
-    .find((t) => t.id === "b1")!.last, undefined);
+  assert.equal(cr.backgroundTasks(bg).find((t) => t.id === "m1")!.last,
+    "green <3");
+  assert.equal(cr.backgroundTasks(bg).find((t) => t.id === "b1")!.last,
+    undefined);
   scan("<task-id>b1</task-id><event>not a Monitor's</event>");
-  assert.equal(events.has("b1"), false);
+  assert.equal(cr.backgroundTasks(bg).find((t) => t.id === "b1")!.last,
+    undefined);
   scan("<task-id>m1</task-id><event>[Monitor expired after 30m]</event>");
-  assert.equal(cr.endedTasks(ended).find((t) => t.id === "m1")!.last,
+  assert.equal(cr.endedTasks(bg).find((t) => t.id === "m1")!.last,
     "[Monitor expired after 30m]");
-  assert.equal(events.has("m1"), false);
+  assert.equal(cr.backgroundTasks(bg).some((t) => t.id === "m1"), false);
   scan("<task-id>b1</task-id><status>failed</status><summary>Background " +
     "command \"make\" failed with exit code 2</summary>");
-  const b1 = cr.endedTasks(ended).find((t) => t.id === "b1")!;
+  const b1 = cr.endedTasks(bg).find((t) => t.id === "b1")!;
   assert.equal(b1.exit, 2);
   assert.equal(b1.last, undefined);
   // Stopped, with no exit code: none.
-  open.set("b2", "bash");
+  bg.set("b2", running("bash"));
   scan("<task-id>b2</task-id><status>killed</status><summary>Background " +
     "command \"make\" was stopped</summary>");
-  assert.equal(cr.endedTasks(ended).find((t) => t.id === "b2")!.exit,
+  assert.equal(cr.endedTasks(bg).find((t) => t.id === "b2")!.exit,
     undefined);
 });
 

@@ -16,7 +16,7 @@ import type {
   TurnsFold,
 } from "./claude_records.ts";
 import {
-  bgInfoJson, bgInfoOf, etaJson, etaOfJson, foldTranscript, foldTurns,
+  etaJson, etaOfJson, foldTranscript, foldTurns,
   newTranscriptFold, newTurnsFold,
 } from "./claude_records.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -186,8 +186,7 @@ function headText(f: MainFold, meta: FoldMeta, counts: readonly number[],
       asst_text: tr.asstText, pending: pendingJson(tr.pending),
       first: tr.first, open_at: tr.openAt, prev: tr.prev,
       eta: [etaJson(e[0]), e[1], e[2], e[3]], queued: tr.queued,
-      compactions: tr.compactions, background: [...tr.background],
-      bg_info: bgInfoJson(tr.bgInfo),
+      compactions: tr.compactions, bg: [...tr.bg],
       idle_at: tr.idleAt, last_seen: tr.lastSeen,
       opened: [tr.opened.pid, tr.opened.tidx], added: tr.added,
       removed: tr.removed,
@@ -360,8 +359,7 @@ export function foldOfSaved(
     tr.etaState[3] = eta[3];
     tr.queued = h.queued;
     tr.compactions = h.compactions;
-    for (const [k, v] of h.background) tr.background.set(k, v);
-    for (const [k, v] of bgInfoOf(h.bg_info)) tr.bgInfo.set(k, v);
+    for (const [k, v] of h.bg) tr.bg.set(k, v);
     tr.idleAt = h.idle_at;
     tr.lastSeen = h.last_seen;
     tr.opened = { pid: h.opened[0], tidx: h.opened[1] };
