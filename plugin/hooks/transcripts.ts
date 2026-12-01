@@ -519,14 +519,53 @@ export async function folderReplies($: $, transcript: string,
   return agents.map((a) => [a, out.get(a)!])
 }
 
+// The agentReadings running, or done, that the next one waits on, and how
+// many are running or waiting: with none, the next waits on nothing.
+let agentReading: Promise<unknown> = Promise.resolve()
+let agentReadsOwed = 0
+
 /** Each agent file's reading, each read from where the last read of it
  * stopped: in this load, or saved by an earlier one (savedFold), so a
  * reload reads none of it again.  An agent's file is only ever appended
  * to, and reading each whole, 2.7 GB over one session's 231 agents, leaves
  * the plugin dead in that session.  A file that shrank, or no longer holds
  * the bytes before where its fold stopped, was rewritten, and is read from
- * its start. */
-export async function agentReadings($: $, transcript: string):
+ * its start.
+ *
+ * One read at a time, the next waiting on the one before: each reads on
+ * the folds agentFilesKept holds, in place, and two at once, a refresh's
+ * and a subagent receipt's, would fold the same bytes twice.  The next
+ * waits CONFIG.readLimitMs at most, as a refresh does, so a read that
+ * never ends holds up no other for good. */
+export function agentReadings($: $, transcript: string):
+  Promise<[string, AgentReading][]> {
+  const before = agentReading
+  const busy = agentReadsOwed > 0
+  agentReadsOwed += 1
+  const read = (async () => {
+    try {
+      if (busy) await atMost($, before, CONFIG.readLimitMs)
+      return await agentReadingsNow($, transcript)
+    } finally {
+      agentReadsOwed -= 1
+    }
+  })()
+  agentReading = read.catch(() => {})
+  return read
+}
+
+/** Once `p` settles, or `ms` have passed, whichever comes first. */
+async function atMost($: $, p: Promise<unknown>, ms: number): Promise<void> {
+  const stop = new AbortController()
+  const limit = $.clock.sleep(ms, { signal: stop.signal }).catch(() => {})
+  try {
+    await Promise.race([p, limit])
+  } finally {
+    stop.abort()
+  }
+}
+
+async function agentReadingsNow($: $, transcript: string):
   Promise<[string, AgentReading][]> {
   const files = await agentFiles($, transcript)
   const stale = files.filter((f) =>

@@ -309,6 +309,7 @@ export function turn(t: Pick<Turn, TurnFirst> & Partial<Turn>): Turn {
  * file it under a turn of the main transcript.  See agentRecords. */
 export interface AgentRec {
   readonly epoch: number | null;
+  readonly ms: number | null;       // the stamp in epoch ms (tsEpochMs)
   readonly prompt_id: unknown;      // "" where the agent file never said
   readonly model: unknown;
   readonly fresh: number;
@@ -555,6 +556,17 @@ export function tsEpoch(ts: unknown): number | null {
     (g) => parseInt(asciiDigits(g.trim()), 10));
   if (y < 1 || d > daysIn(y, mo) || sec > 59) return null;
   return utcEpoch(y, mo, d, h, mi, sec);
+}
+
+/** A transcript timestamp as Unix epoch milliseconds, its fraction of a
+ * second kept, or null where tsEpoch gives none.  A fraction that is not
+ * all digits counts as none. */
+export function tsEpochMs(ts: unknown): number | null {
+  const s = tsEpoch(ts);
+  if (s === null) return null;
+  const frac = String(ts).split(".")[1]?.replace(/Z+$/, "") ?? "";
+  const digits = frac.length > 0 && [...frac].every((c) => c >= "0" && c <= "9");
+  return s * 1000 + (digits ? Number("0." + frac) * 1000 : 0);
 }
 
 /** tsEpoch's inverse: a transcript-shaped UTC stamp, "" for null.  The
@@ -1755,10 +1767,11 @@ export function _agentDir(transcript: string): string {
 
 /** One record of an agent file that carries usage, as _readAgentFile keeps
  * it: (epoch, promptId, model, fresh, cache write, cache read, out,
- * requestId, offset, lines added, lines removed), the lines being what its
- * tool results wrote since the usage record before. */
+ * requestId, offset, lines added, lines removed, epoch ms), the lines being
+ * what its tool results wrote since the usage record before, and the last
+ * its stamp to the millisecond (tsEpochMs). */
 export type AgentRaw = readonly [number | null, unknown, unknown, number,
-  number, number, number, unknown, number, number, number];
+  number, number, number, unknown, number, number, number, number | null];
 
 /** One agent file's part of agentRecords, read from it alone. */
 export interface AgentReading {
@@ -1806,7 +1819,7 @@ export function agentRecordsOf(
     // A record dropped below hands what its results wrote on to the next
     // one this file keeps, as splitClock hands on its time.
     let added = 0, removed = 0;
-    for (const [epoch, pid, model, fresh, cw, cr, o, k, pos, la, lr] of
+    for (const [epoch, pid, model, fresh, cw, cr, o, k, pos, la, lr, ms] of
       got.recs) {
       added += la;
       removed += lr;
@@ -1814,9 +1827,9 @@ export function agentRecordsOf(
       seen.add(k);
       if (!(pyTruthy(fresh) || pyTruthy(cw) || pyTruthy(cr) ||
             pyTruthy(o))) continue;
-      out.push({ epoch, prompt_id: pid, model, fresh, cache_write: cw,
-        cache_read: cr, out: o, request_id: k, path, offset: pos,
-        model_s: 0.0, tool_s: 0.0, lines_added: added,
+      out.push({ epoch, ms: ms ?? null, prompt_id: pid, model, fresh,
+        cache_write: cw, cache_read: cr, out: o, request_id: k, path,
+        offset: pos, model_s: 0.0, tool_s: 0.0, lines_added: added,
         lines_removed: removed });
       added = removed = 0;
     }
@@ -1980,12 +1993,13 @@ export function foldAgentRecord(fold: AgentFold, length: number,
   const u = pyGet(m, "usage");
   if (!pyTruthy(u)) return;
   const k = pyOr(pyOr(pyGet(r, "requestId"), pyGet(m, "id")), "?");
-  const rec: AgentRaw = [tsEpoch(pyOr(pyGet(r, "timestamp"), "")),
+  const ts = pyOr(pyGet(r, "timestamp"), "");
+  const rec: AgentRaw = [tsEpoch(ts),
     fold.pid, pyGet(m, "model") ?? null, num0(pyGet(u, "input_tokens")),
     num0(pyGet(u, "cache_creation_input_tokens")),
     num0(pyGet(u, "cache_read_input_tokens")),
     num0(pyGet(u, "output_tokens")), k, fold.pos, fold.added,
-    fold.removed];
+    fold.removed, tsEpochMs(ts)];
   fold.recs.push(rec);
   fold.added = fold.removed = 0;
   // _dedupeUsage's choice, first wins, of what the panel bills.

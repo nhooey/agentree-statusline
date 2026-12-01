@@ -55,12 +55,13 @@ import {
 } from '../src/band.ts'
 import type { BandOpts, RowsLive, RowsPlace } from '../src/band.ts'
 import {
-  agentRunEnd, agentRunLines, agentRunRecords, agentRunRow, answerText,
+  agentRunBilled, agentRunLines, agentRunRecords, agentRunRow,
+  agentRunWindow, answerText,
   billedNothing, closingLine, newestBilled, notifiedRun, receiptScoped,
   stampedOf, startTag, tagsHidden, turnKey,
   withEngineDuration,
 } from '../src/receipt.ts'
-import type { TurnEnd } from '../src/receipt.ts'
+import type { AgentRunInput, TurnEnd } from '../src/receipt.ts'
 import type { Options, Place } from '../src/options_spec.ts'
 import { IDLE, rowsHeld, running, step } from '../src/main_turn.ts'
 import type { MainEffect, MainEvent, MainTurn } from '../src/main_turn.ts'
@@ -102,6 +103,10 @@ const filed = atom(
 // the answers draw again only then, and not on every receipt.
 const answered = atom(
   { plugin: 'agentree-statusline', key: 'answered' } as const, 0)
+// Bumped by each change to a subagent's filed runs (changeRuns), so only
+// the task notifications draw again then.
+const agentRunsFiled = atom(
+  { plugin: 'agentree-statusline', key: 'agentRuns' } as const, 0)
 const clockNow = atom(
   { plugin: 'agentree-statusline', key: 'now' } as const, 0)
 // Whether the main turn holds a done turn's rows (rowsHeld), written from
@@ -692,8 +697,11 @@ function forgetSession(): void {
 }
 
 /** Keep `key` in the store under `index`, the newest last, dropping the
- * oldest past the option starts-kept so the store stays small. */
-async function remember($: $, index: string, key: string, value: unknown) {
+ * oldest past the option starts-kept so the store stays small, and bump
+ * the atom the drawings of what is kept read: `filed`, or for a
+ * subagent's runs `agentRuns` (agentRunsFiled). */
+async function remember($: $, index: string, key: string, value: unknown,
+  drawn: 'filed' | 'agentRuns' = 'filed') {
   await $.store.set(key, value)
   const keys = ((await $.store.get(index)) as string[] | undefined) ?? []
   const kept = [...keys.filter((k) => k !== key), key]
@@ -702,7 +710,16 @@ async function remember($: $, index: string, key: string, value: unknown) {
     await $.store.delete(old)
   }
   await $.store.set(index, kept)
-  await update($, filed, (n) => n + 1)
+  switch (drawn) {
+    case 'filed':
+      await update($, filed, (n) => n + 1)
+      return
+    case 'agentRuns':
+      await update($, agentRunsFiled, (n) => n + 1)
+      return
+  }
+  const unknown: never = drawn
+  throw new Error('no such atom: ' + String(unknown))
 }
 
 // The width the band last drew at, the terminal's: the receipt is laid out
@@ -957,9 +974,12 @@ export const agentRunsKey = (session: string, agent: string) =>
 /** A subagent's receipts as filed under agentRunsKey: one for each run it
  * finished, in the order they finished, so a run's count of finishes is
  * its place in the list.  Each has the turn it ran as (turn.complete's
- * `turnId`), how long it took, where its records end in the agent's file,
- * past which the next run's records start, and its drawn line, if any. */
-type AgentRunFiled = { turn: string; durationMs: number; end: number;
+ * `turnId`), when it ended in epoch ms and how long it took, which match
+ * it to its notification (notifiedRun), and its drawn lines: none until
+ * its records are read, and none ever for a run that billed nothing or
+ * whose records never came, so its notification draws nothing rather
+ * than another run's receipt. */
+type AgentRunFiled = { turn: string; endMs: number; durationMs: number;
   rows: { scope: string; spans: Span[] }[] }
 type AgentRuns = { runs: AgentRunFiled[] }
 
@@ -968,79 +988,113 @@ async function agentRunsOf($: $, key: string): Promise<AgentRunFiled[]> {
   return ((await $.store.get(key)) as AgentRuns | undefined)?.runs ?? []
 }
 
-// The subagent runs being filed, by key and turn, so two turn.completes of
-// one run file it once even before the first has filed it.
-const filingRuns = new Set<string>()
+// Every change to the filed runs, one after another: each reads what is
+// filed and writes it back changed, so two runs ending together each keep
+// the other's, and the index remember keeps loses neither key.  A change
+// that fails fails its caller alone; the next goes on.
+let runsFiling: Promise<unknown> = Promise.resolve()
+
+/** Changes the runs filed under `key` to what `change` makes of them, in
+ * turn with every other change (runsFiling); `change` gives null to leave
+ * them as they are.  Whether it changed them.  Each change bumps
+ * agentRunsFiled, which the notifications alone draw from. */
+async function changeRuns($: $, key: string,
+  change: (runs: AgentRunFiled[]) => AgentRunFiled[] | null):
+  Promise<boolean> {
+  const done = runsFiling.then(async () => {
+    const runs = change(await agentRunsOf($, key))
+    if (runs === null) return false
+    const kept: AgentRuns = { runs }
+    await remember($, 'agent-runs', key, kept, 'agentRuns')
+    return true
+  })
+  runsFiling = done.catch(() => {})
+  return done
+}
 
 /** Files the receipt of the run of subagent `agent` that ended as turn
- * `turn`, after `durationMs`, under agentRunsKey, for its task
- * notification to draw (agentRunRow, notifiedRun).  The agent's file is
- * read every CONFIG.receiptPollMs until the run bills a request and two
- * reads agree on its records, for up to CONFIG.receiptWaitMs: the run's
- * records are the file's past where the agent's run before ended
- * (agentRunRecords), so a run continued with SendMessage bills its own.
+ * `turn` at `endMs`, after `durationMs`, under agentRunsKey, for its task
+ * notification to draw (agentRunRow, notifiedRun).  The run is filed at
+ * once with no lines, once by its turn, a run that billed nothing too;
+ * its lines are filed when its records are read.  Its records are the
+ * agent file's stamped while it ran, to the millisecond (agentRunWindow:
+ * CONFIG.agentRunLeadMs before its start, but not before the run filed
+ * before it ended, to CONFIG.agentRunLagMs past its end), so a run
+ * continued with SendMessage bills its own, whatever came of the run
+ * before.  The file is read every CONFIG.receiptPollMs until their input
+ * adds up to `usage`'s (agentRunBilled), for up to CONFIG.receiptWaitMs,
+ * then filed as they stand; given up after CONFIG.agentFileReads reads
+ * that find no file.
  * Laid out as the turn's receipt is, at the band's width, hint-inset
- * columns in, dim.  Each run is filed once, by its turn; one that billed
- * nothing, as `usage` (whether turn.complete counted any request) or the
- * file tells, is logged and nothing filed.  Nothing is filed while
- * rows.agent-run.transcript is false. */
+ * columns in, dim.  A run that billed nothing, as `usage` (absent where
+ * turn.complete counted no request) or the file tells, is logged.
+ * Nothing is filed while rows.agent-run.transcript is false. */
 async function fileAgentRun($: $, agent: string, turn: string,
-  durationMs: number, usage: boolean): Promise<void> {
+  endMs: number, durationMs: number, usage: AgentRunInput | undefined):
+  Promise<void> {
   const o = options()
   if (o === null || !o.rows['agent-run'].transcript) return
   const shown = quote(agent)
-  if (!usage) {
+  const key = agentRunsKey(await $.session.id(), agent)
+  let after: number | null = null
+  const opened = await changeRuns($, key, (runs) => {
+    if (runs.some((r) => r.turn === turn)) return null
+    after = runs.at(-1)?.endMs ?? null
+    return [...runs, { turn, endMs, durationMs, rows: [] }]
+  })
+  if (!opened) return
+  if (usage === undefined) {
     await log($, 'no agent receipt: the run billed nothing: ' + shown)
     return
   }
-  const key = agentRunsKey(await $.session.id(), agent)
-  const once = key + '\0' + turn
-  if (filingRuns.has(once)) return
-  filingRuns.add(once)
-  try {
-    const before = await agentRunsOf($, key)
-    if (before.some((r) => r.turn === turn)) return
-    const after = before.at(-1)?.end ?? 0
-    const where = await placesFor($)
-    const deadline = (await $.clock.now()) + CONFIG.receiptWaitMs
-    let last = ''
-    for (;;) {
-      const path = await transcriptPath($, where)
-      const got = path ? await agentRecordsById($, path, agent) : null
-      const records = got ? agentRunRecords(got.records, after) : []
-      const seen = records.length
-        ? JSON.stringify([records.length, agentRunEnd(records, after)]) : ''
-      const late = (await $.clock.now()) >= deadline
-      if (path && got && seen && (seen === last || late)) {
-        const now = (await $.clock.now()) / 1000
-        const { prepared, snap, calib } = await planNow($, where, path, now)
-        const st = await settingsOf($, o)
-        const row = agentRunRow(st,
-          { id: agent, meta: got.meta, records, durationMs },
-          prepared.limits, calib, snap)
-        const rows = agentRunLines(st, row, bandCols || 80, o.hide,
-          o.hintInset).map((spans) => ({ scope: 'agent', spans }))
-        // Read again: what was filed is added to, never written over.
-        const runs = await agentRunsOf($, key)
-        const kept: AgentRuns = { runs: [...runs,
-          { turn, durationMs, end: agentRunEnd(records, after), rows }] }
-        await remember($, 'agent-runs', key, kept)
-        await log($, 'agent receipt: ' + shown + ' run ' +
-          quote(runs.length + 1) + ' filed')
-        return
-      }
-      if (late) {
-        await log($, 'no agent receipt: the run was not billed within ' +
-          CONFIG.receiptWaitMs / 1000 + 's: ' + shown)
-        return
-      }
-      last = seen
-      await $.clock.sleep(CONFIG.receiptPollMs)
+  const window = agentRunWindow(endMs, durationMs, CONFIG.agentRunLeadMs,
+    CONFIG.agentRunLagMs, after)
+  const where = await placesFor($)
+  const deadline = (await $.clock.now()) + CONFIG.receiptWaitMs
+  for (let reads = 1; ; reads++) {
+    const path = await transcriptPath($, where)
+    const got = path ? await agentRecordsById($, path, agent) : null
+    const records = got ? agentRunRecords(got.records, window) : []
+    const all = agentRunBilled(records, usage)
+    const late = (await $.clock.now()) >= deadline
+    if (path && got && records.length && (all || late)) {
+      const now = (await $.clock.now()) / 1000
+      const { prepared, snap, calib } = await planNow($, where, path, now)
+      const st = await settingsOf($, o)
+      const row = agentRunRow(st,
+        { id: agent, meta: got.meta, records, durationMs },
+        prepared.limits, calib, snap)
+      const rows = agentRunLines(st, row, bandCols || 80, o.hide,
+        o.hintInset).map((spans) => ({ scope: 'agent', spans }))
+      let at = -1
+      const wrote = await changeRuns($, key, (runs) => {
+        at = runs.findIndex((r) => r.turn === turn)
+        return at < 0 ? null
+          : runs.map((r, i) => i === at ? { ...r, rows } : r)
+      })
+      await log($, wrote
+        ? 'agent receipt: ' + shown + ' run ' + quote(at + 1) + ' filed' +
+          (all ? '' : ', short of its usage, after ' +
+            CONFIG.receiptWaitMs / 1000 + 's')
+        : 'no agent receipt: the run is no longer kept: ' + shown)
+      return
     }
-  } finally {
-    filingRuns.delete(once)
+    if (got === null && reads >= CONFIG.agentFileReads) {
+      await log($, 'no agent receipt: no agent file after ' +
+        quote(reads) + ' reads: ' + shown)
+      return
+    }
+    if (late) {
+      await log($, 'no agent receipt: the run was not billed within ' +
+        CONFIG.receiptWaitMs / 1000 + 's: ' + shown)
+      return
+    }
+    await $.clock.sleep(CONFIG.receiptPollMs)
   }
 }
+
+// The notifications logged as matched to a run, so each is logged once.
+const runsMatched = new Set<string>()
 
 /** A row of spans as Text: each span a nested Text in its own colour,
  * named in spec and drawn as its hex. */
@@ -1426,6 +1480,9 @@ export const register: Register = on => {
   // one: as a document showed it while the turn ran, else as the refresh
   // reads it, for a turn too short for any read to have seen it.
   on('turn.complete', async ($, e, next) => {
+    // When the run ended, before anything else hears of it: a subagent's
+    // receipt bills the records stamped up to here.
+    const endMs = e.agentId ? await $.clock.now() : 0
     const result = await next(e)
     await start($, 'turn.complete')
     void trial($, 'turn.complete', { agent: e.agentId ? 'yes' : 'no',
@@ -1437,8 +1494,8 @@ export const register: Register = on => {
       void refresh($).catch((err) => log($, 'refresh', err))
       // The run's own receipt, under its task notification: not awaited,
       // as the turn's stamp is not, since it waits on the agent's file.
-      void fileAgentRun($, e.agentId, e.turnId, e.durationMs,
-        e.usage !== undefined).catch((err) => log($, 'no agent receipt', err))
+      void fileAgentRun($, e.agentId, e.turnId, endMs, e.durationMs,
+        e.usage).catch((err) => log($, 'no agent receipt', err))
       return result
     }
     // The band keeps the turn's 🎤 and 🎮 until its receipt is stamped
@@ -1801,22 +1858,45 @@ export const register: Register = on => {
   })
 
   // A subagent's task notification: under Claude Code's row, the receipt
-  // of the run it reports on (fileAgentRun), the agent's run whose
-  // duration is nearest the notification's (notifiedRun), on the band's
-  // columns as the turn's receipt is.  Nothing until it is filed.
+  // of the run it reports on (fileAgentRun), the run its task's time ends
+  // (notifiedRun), on the band's columns as the turn's receipt is.
+  // Nothing until that run's lines are filed, nothing for a run that has
+  // none, and nothing where no run fits or two fit as well.  What it matched
+  // is logged once, with the durations, as the trials above log what
+  // they see.  Drawn again when the options are read (configured) and
+  // when runs are filed (agentRunsFiled).
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
     const draw = drawStart('UserMessage')
     try {
       const row = await drawNext(draw, () => next(e))
       const task = e.props.task
-      if (e.props.origin.kind !== 'task-notification' || !task?.id) {
+      // A subagent's notification and a shell's leave `type` out; one
+      // that names it is no subagent's unless it says `local_agent`.
+      if (e.props.origin.kind !== 'task-notification' || !task?.id ||
+        (task.type !== undefined && task.type !== 'local_agent')) {
         return row
       }
-      await read($, filed)
+      await read($, configured)
+      const o = await optionsFor($)
+      if (!o?.rows['agent-run'].transcript) return row
+      await read($, agentRunsFiled)
       const runs = await agentRunsOf($,
         agentRunsKey(await $.session.id(), task.id))
-      const at = notifiedRun(runs, task.durationMs)
-      const lines = at < 0 ? [] : runs[at].rows
+      const at = notifiedRun(runs, task.durationMs, CONFIG.agentRunMatchMs,
+        CONFIG.agentRunApartMs)
+      const run = at < 0 ? undefined : runs[at]
+      const noted = typeof task.durationMs !== 'number'
+        ? 'notification has no duration'
+        : 'notification of ' + quote(task.durationMs) + 'ms ' + (run
+          ? 'is run ' + quote(at + 1) + ' of ' + quote(run.durationMs) + 'ms'
+          : 'fits none of ' + quote(runs.length) + ' runs filed')
+      // An id with no run filed, a shell's most often, is not logged.
+      if (runs.length && !runsMatched.has(task.id + '\0' + noted)) {
+        runsMatched.add(task.id + '\0' + noted)
+        void log($, 'agent receipt: ' + quote(task.id) + ' ' + noted)
+          .catch(() => {})
+      }
+      const lines = run?.rows ?? []
       if (!lines.length) return row
       const { Box, Text } = $.ui.resolve(e)
       return (

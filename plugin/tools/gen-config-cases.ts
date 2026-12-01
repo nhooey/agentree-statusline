@@ -239,6 +239,11 @@ const INPUTS: Input[] = [
     " file that moves it is warned about, and another row's place is kept",
     { [PROJECT]: "rows:\n  tag: {place: above}\n  agent: {place: above}\n",
       ...GIT }),
+  input("table-fixed-agent-run", "a subagent's receipt has no live row:" +
+    " a file that draws one live, or above the prompt, is warned about" +
+    " for each, and its transcript is kept",
+    { [PROJECT]: "rows:\n  agent-run: {place: above, live: always," +
+        " transcript: false}\n", ...GIT }),
   input("live-place-unknown", "live-place is no option: a file that sets" +
     " it is skipped with a warning, and the rows keep their places",
     { [USER]: "live-place: above\n", ...GIT }),

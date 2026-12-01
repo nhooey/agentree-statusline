@@ -333,20 +333,51 @@ export type AgentRun = {
   readonly durationMs: number;
 };
 
-/** The run's own records of `records`, an agent file's billed records
- * (agentRecordsOf): those past `after`, the offset in the file where the
- * agent's run before ended (agentRunEnd), 0 for its first run.  An agent
- * continued with SendMessage appends its next run to the same file. */
-export function agentRunRecords(records: readonly AgentRec[], after: number):
-  AgentRec[] {
-  return records.filter((r) => r.offset > after);
+/** When a subagent's run billed, in epoch milliseconds, from and to: from
+ * its start, `durationMs` before `endMs`, when turn.complete reported its
+ * end, less `leadMs`, but never before `afterMs`, when the agent's run
+ * before it ended (null where none is filed), to that end and `lagMs`
+ * more.  A duration that is not a positive number gives the end alone. */
+export function agentRunWindow(endMs: number, durationMs: number,
+  leadMs: number, lagMs: number, afterMs: number | null):
+  readonly [number, number] {
+  const ran = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0;
+  const from = endMs - ran - leadMs;
+  return [afterMs !== null && Number.isFinite(afterMs) && afterMs > from
+    ? afterMs : from, endMs + lagMs];
 }
 
-/** Where a run of `records` ends in its file, the offset after its last
- * record; `after` for a run with none. */
-export function agentRunEnd(records: readonly AgentRec[], after: number):
-  number {
-  return records.reduce((end, r) => Math.max(end, r.offset), after);
+/** The run's own records of `records`, an agent file's billed records
+ * (agentRecordsOf): those stamped within `window` (agentRunWindow), to the
+ * millisecond, its start excluded and its end included, since the run
+ * before ended at its start.  An agent continued with SendMessage appends
+ * its next run to the same file, after this one ended; a record with no
+ * stamp is no run's. */
+export function agentRunRecords(records: readonly AgentRec[],
+  window: readonly [number, number]): AgentRec[] {
+  const [from, to] = window;
+  return records.filter((r) => r.ms !== null && r.ms > from && r.ms <= to);
+}
+
+/** The input side of what a run billed, as turn.complete's `usage` sums
+ * it over the run's requests. */
+export type AgentRunInput = {
+  readonly input_tokens: number;
+  readonly cache_creation_input_tokens: number;
+  readonly cache_read_input_tokens: number;
+};
+
+/** Whether `records` hold all of a run that billed `usage`: some record,
+ * and their input tokens, fresh, cache writes and cache reads, adding up
+ * to `usage`'s at least.  The input side alone, since every record of a
+ * request carries its request's whole input while the first, the one
+ * agentRecordsOf keeps, may carry its output only in part. */
+export function agentRunBilled(records: readonly AgentRec[],
+  usage: AgentRunInput): boolean {
+  const had = addUp(records.map((r) => r.fresh + r.cache_write +
+    r.cache_read));
+  return records.length > 0 && had >= usage.input_tokens +
+    usage.cache_creation_input_tokens + usage.cache_read_input_tokens;
 }
 
 /** A subagent's name on its receipt, as the panel names one from its
@@ -386,8 +417,9 @@ export function agentRunRow(st: Settings, run: AgentRun,
   const shares = agentShares({ parts }, calib, snap);
   const cells: Cells = {
     cost: CELLS.cost(st, addUp(parts.map(([, usd]) => usd))),
-    tok: CELLS.tok(st, sum((r) => r.fresh + W_CACHE_WRITE * r.cache_write +
-      W_CACHE_READ * r.cache_read), sum((r) => r.out)),
+    tok: CELLS.tok(st, Math.trunc(sum((r) => r.fresh +
+      W_CACHE_WRITE * r.cache_write + W_CACHE_READ * r.cache_read)),
+      sum((r) => r.out)),
     cache: CELLS.cache(st, cacheRate(read,
       sum((r) => r.fresh + r.cache_write + r.cache_read))),
     clock: CELLS.clock(st, secs),
@@ -423,22 +455,33 @@ export function agentRunLines(st: Settings, row: Row | null, cols: number,
     dimmed(inset ? [span(" ".repeat(inset)), ...l] : l));
 }
 
+/** One of an agent's runs as notifiedRun matches it: when it ended, in
+ * epoch ms, and how long it ran, as its turn.complete heard them. */
+export type RunEnd = { readonly endMs: number; readonly durationMs: number };
+
 /** Which of an agent's runs, in the order they finished, a task
- * notification of that agent reports on, by its index: with the
- * notification's `durationMs`, the run whose own duration is nearest it,
- * the earlier on a tie; with none, the agent's only run.  -1 where none
- * is: no run, or several and no duration to tell them apart. */
-export function notifiedRun(runs: readonly { readonly durationMs: number }[],
-  durationMs: number | undefined): number {
-  if (durationMs === undefined || !Number.isFinite(durationMs)) {
-    return runs.length === 1 ? 0 : -1;
-  }
-  let best = -1;
-  runs.forEach((r, i) => {
-    if (best < 0 || Math.abs(r.durationMs - durationMs) <
-      Math.abs(runs[best].durationMs - durationMs)) best = i;
-  });
-  return best;
+ * notification of that agent reports on, by its index, or -1.
+ *
+ * A notification's `durationMs` counts from when its task began: the
+ * agent's spawn, or the SendMessage that woke it last.  A run that ends
+ * waiting on its own background work, and is woken by it, keeps the task
+ * it began.  So run i fits the notification where some run j, i itself
+ * or one before it, began `durationMs` before run i ended, within
+ * `nearMs`; of the runs that fit, the one it puts nearest.  -1 where no
+ * run fits, and where another fits within `apartMs` as near: never
+ * another run's receipt.  -1 too for a notification with no duration. */
+export function notifiedRun(runs: readonly RunEnd[],
+  durationMs: number | undefined, nearMs: number, apartMs: number): number {
+  if (durationMs === undefined || !Number.isFinite(durationMs)) return -1;
+  const began = (r: RunEnd) => r.endMs - r.durationMs;
+  const fits = runs.flatMap((r, i) => {
+    const off = Math.min(...runs.slice(0, i + 1).map((j) =>
+      Math.abs(began(j) + durationMs - r.endMs)));
+    return off <= nearMs ? [[off, i] as const] : [];
+  }).sort(([a], [b]) => a - b);
+  if (!fits.length) return -1;
+  return fits.length > 1 && fits[1][0] - fits[0][0] < apartMs ? -1
+    : fits[0][1];
 }
 
 /** A share of a plan window as a figures document gives it, a number or
