@@ -33,7 +33,7 @@ import {
 } from './world.ts'
 import type { Ran, Run, World } from './world.ts'
 import {
-  orderRows, partsOf, receiptKey, startKey,
+  agentRunsKey, orderRows, partsOf, receiptKey, startKey,
 } from '../hooks/register.tsx'
 import { drawingNote, ioText } from '../hooks/profile.ts'
 import { LOG_NAME } from '../hooks/log.ts'
@@ -71,7 +71,8 @@ import {
   ROW_NAMES, accountLine, bandLines, bandRows, rootDrawn,
 } from '../src/band.ts'
 import {
-  receiptLines, stampedOf, startLine, turnKey, withEngineDuration,
+  agentRunLines, agentRunRecords, agentRunRow, receiptLines, stampedOf,
+  startLine, turnKey, withEngineDuration,
 } from '../src/receipt.ts'
 import type { Span } from '../src/spans.ts'
 import * as spec from '../src/spec.ts'
@@ -3113,6 +3114,202 @@ test('a turn whose records never land logs why and stamps nothing',
     await blankClosing($, 'Worked', ASKED_MS)
     expect(logOf(w)).toContain('no receipt: the turn was not billed ' +
       'within 30s')
+  })
+
+// ════════════════════════════════════════════════════════════════════════════
+// A subagent's run, and its receipt under its task notification.
+// ════════════════════════════════════════════════════════════════════════════
+
+const AGENT = 'a1'
+const AGENT_FILE = RESUMED.slice(0, -'.jsonl'.length) +
+  '/subagents/agent-' + AGENT + '.jsonl'
+const AGENT_META = { agentType: 'Explore', description: 'Read the docs' }
+const RUN_MS = 42_000
+const RUN2_MS = 9_000
+
+/** The agent's file grown by `recs`, one line each, as Claude Code appends
+ * them, its sidecar beside it. */
+function agentWrites(w: World, ...recs: object[]) {
+  const add = encoder.encode(recs.map((r) => JSON.stringify(r) + '\n')
+    .join(''))
+  const before = w.files.get(AGENT_FILE) ?? new Uint8Array()
+  w.files.set(AGENT_FILE, new Uint8Array([...before, ...add]))
+  w.files.set(AGENT_FILE.slice(0, -'.jsonl'.length) + '.meta.json',
+    encoder.encode(JSON.stringify(AGENT_META)))
+}
+
+/** A run of the agent: the prompt it was given, or a message SendMessage
+ * sent it, and its answer, `out` tokens long. */
+function agentRun(ts: string, prompt: string, id: string, out: number) {
+  return [
+    { isSidechain: true, agentId: AGENT, message: { content: prompt },
+      promptId: 'p-resume', timestamp: ts + ':00Z', type: 'user' },
+    { isSidechain: true, agentId: AGENT, requestId: id,
+      timestamp: ts + ':20Z', type: 'assistant',
+      message: { id, model: 'claude-opus-5', stop_reason: 'end_turn',
+        content: [{ text: 'Done.', type: 'text' }],
+        usage: { input_tokens: 12, cache_creation_input_tokens: 1500,
+          cache_read_input_tokens: 30000, output_tokens: out } } },
+  ]
+}
+
+/** The agent's run ending as `turn`, as turn.complete hears it. */
+async function agentEnds($: any, turn: string, durationMs: number,
+  usage = true) {
+  await $.turn.complete({ agentId: AGENT, answer: 'Done.', durationMs,
+    isAborted: false, turnId: turn, reason: 'answer',
+    ...(usage ? { usage: { input_tokens: 12, output_tokens: 400,
+      cache_creation_input_tokens: 1500, cache_read_input_tokens: 30000,
+      model: 'claude-opus-5' } } : {}) })
+  await settle()
+}
+
+/** The agent's runs the plugin has filed. */
+function runsFiled(w: World): { durationMs: number; end: number }[] {
+  return (w.store.get(agentRunsKey(SESSION, AGENT)) as
+    { runs: { durationMs: number; end: number }[] } | undefined)?.runs ?? []
+}
+
+/** Moves the clock on in the plugin's polling steps until it has filed `n`
+ * runs of the agent, or `ms` have passed. */
+async function untilRuns(w: World, n: number, ms: number) {
+  for (let t = 0; t < ms && runsFiled(w).length < n; t += 500) {
+    await w.clock.advance(500)
+  }
+}
+
+/** The rows a task notification of the agent draws under Claude Code's
+ * row, the notification saying the task took `durationMs`, where it
+ * says. */
+async function notified($: any, durationMs?: number, id = AGENT) {
+  return drawnRows(await $.ui.mount({ plugin: 'agentree-statusline',
+    surface: 'terminal', component: 'UserMessage',
+    props: { text: 'Agent "Read the docs" completed', isExpanded: false,
+      origin: { kind: 'task-notification' },
+      task: { id, status: 'completed',
+        ...(durationMs === undefined ? {} : { durationMs }) } },
+    viewport: { columns: COLS, rows: 40 } }))
+}
+
+/** The receipt of the agent's run past `after` in its file, as the
+ * notification should draw it, worked out from the file's bytes as they
+ * stand: agentRunLines over its records, priced under the tracker's
+ * reading and the planted calibration, at the band's width with its
+ * inset. */
+async function agentRunWant(w: World, after: number, durationMs: number):
+  Promise<Span[][]> {
+  const records = agentRunRecords(agentRecordsOf([[AGENT_FILE,
+    _readAgentBytes(bytesOf(w, AGENT_FILE))]]), after)
+  const prepared = await preparedOf(w.clock.now() / 1000)
+  const snap = seedLimitsSnapshot(baseLimits(prepared), prepared.reading)
+  return agentRunLines(BAND_ST, agentRunRow(BAND_ST, { id: AGENT,
+    meta: AGENT_META, records, durationMs }, prepared.limits, CALIB, snap),
+  COLS, HIDE, INSET)
+}
+
+/** A resumed session, its band drawn, so the receipt is laid out at its
+ * width. */
+async function agentSession($: any, w: World) {
+  resumed(w)
+  await $.session.start({ cwd: CWD, surface: 'terminal',
+    isInteractive: true })
+  await settle()
+  await $.ui.mount({ plugin: 'agentree-statusline', surface: 'terminal',
+    component: 'AbovePrompt', props: BAND })
+}
+
+test('a subagent\'s run gets its own receipt under its task notification, ' +
+  'from its own records, filed once', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  agentWrites(w, ...agentRun('2026-08-16T02:21', 'Read the docs', 'q1', 400))
+  // Nothing under the notification before the run is filed.
+  expect(await notified($, RUN_MS)).toEqual([])
+  await agentEnds($, 't-a1', RUN_MS)
+  await untilRuns(w, 1, 5_000)
+  expect(runsFiled(w).length).toBe(1)
+  const want = await agentRunWant(w, 0, RUN_MS)
+  // One dim row, hint-inset columns in: the kind, 🏁 and the agent's name,
+  // then its cells on the band's columns.
+  expect(want.length).toBe(1)
+  const row = text(want[0])
+  expect(row.startsWith(' '.repeat(INSET) + spec.E_KIND_EXPLORE + ' ' +
+    spec.E_PHASE_DONE)).toBe(true)
+  expect(row).toContain('Read the docs')
+  expect(row).toContain(spec.E_IDLE)
+  expect(want[0].every((s) => s.dim)).toBe(true)
+  // Drawn under the notification, which says how long the task ran, a
+  // little longer than the run's turn; with none said, the agent's only
+  // run.
+  expect(await notified($, RUN_MS + 310)).toEqual(expected(want))
+  expect(await notified($)).toEqual(expected(want))
+  // Another agent's notification draws none.
+  expect(await notified($, RUN_MS, 'b2')).toEqual([])
+  // turn.complete again over the same run: filed once.
+  await agentEnds($, 't-a1', RUN_MS)
+  await w.clock.advance(5_000)
+  expect(runsFiled(w).length).toBe(1)
+  expect(logOf(w)).toContain('agent receipt: "a1" run 1 filed')
+  expect(logOf(w)).not.toContain('no agent receipt')
+  expect(w.logged).toEqual([])
+})
+
+test('a subagent continued with SendMessage gets a receipt for each run, ' +
+  'each billing its own records under its own notification',
+async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  agentWrites(w, ...agentRun('2026-08-16T02:21', 'Read the docs', 'q1', 400))
+  await agentEnds($, 't-a1', RUN_MS)
+  await untilRuns(w, 1, 5_000)
+  const first = await agentRunWant(w, 0, RUN_MS)
+  const end = bytesOf(w, AGENT_FILE).length
+  expect(runsFiled(w)[0].end).toBe(end)
+  // SendMessage wakes it: the message and its answer go on in its file.
+  agentWrites(w, ...agentRun('2026-08-16T02:30', 'And the changelog', 'q2',
+    2_000))
+  await agentEnds($, 't-a1b', RUN2_MS)
+  await untilRuns(w, 2, 5_000)
+  expect(runsFiled(w).map((r) => r.durationMs)).toEqual([RUN_MS, RUN2_MS])
+  const second = await agentRunWant(w, end, RUN2_MS)
+  expect(text(second[0])).not.toBe(text(first[0]))
+  // Each notification draws its own run, the one whose duration is nearest
+  // what it says.
+  expect(await notified($, RUN_MS + 310)).toEqual(expected(first))
+  expect(await notified($, RUN2_MS + 120)).toEqual(expected(second))
+  // One that says none could be either: it draws none.
+  expect(await notified($)).toEqual([])
+  expect(logOf(w)).toContain('agent receipt: "a1" run 2 filed')
+})
+
+test('a subagent run that billed nothing, or whose records never land, ' +
+  'logs why and files nothing', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  await agentEnds($, 't-a1', RUN_MS, false)
+  expect(logOf(w)).toContain('no agent receipt: the run billed nothing: ' +
+    '"a1"')
+  await agentEnds($, 't-a1b', RUN_MS)
+  await untilRuns(w, 1, 31_000)
+  expect(runsFiled(w)).toEqual([])
+  expect(logOf(w)).toContain('no agent receipt: the run was not billed ' +
+    'within 30s: "a1"')
+  expect(await notified($, RUN_MS)).toEqual([])
+})
+
+test('rows.agent-run.transcript false files no subagent receipt',
+  async ($, on) => {
+    const w = world(on)
+    w.files.set(LOCAL, encoder.encode('rows:\n' +
+      '  agent-run: {transcript: false}\n'))
+    await agentSession($, w)
+    agentWrites(w, ...agentRun('2026-08-16T02:21', 'Read the docs', 'q1',
+      400))
+    await agentEnds($, 't-a1', RUN_MS)
+    await w.clock.advance(5_000)
+    expect(runsFiled(w)).toEqual([])
+    expect(await notified($, RUN_MS)).toEqual([])
+    expect(logOf(w)).not.toContain('agent receipt')
   })
 
 /** The records Claude Code writes once a turn's answer is done: its Stop

@@ -37,6 +37,8 @@ import { decodeLimits, decodeTurn } from '../src/figures.ts'
 import { joinPath, toFloat } from '../src/exact.ts'
 import { isDict } from '../src/py.ts'
 import { seedLimitsSnapshot } from '../src/claude_calib.ts'
+import type { Calib, Snapshot } from '../src/claude_calib.ts'
+import type { PreparedClaudeReading } from '../src/claude_sources.ts'
 import {
   baseLimits, costFigures, detectGit, sessionRate, statusFigures, windowFor,
 } from '../src/claude.ts'
@@ -417,16 +419,27 @@ export async function turnsNow($: $, places: Places):
     await agentReadings($, path)) }
 }
 
+/** The plan's reading as a receipt takes it at `now`, the session's
+ * transcript being `path`: the usage source's reading and its windows'
+ * percentages (`prepared`), the snapshot of the windows, and the
+ * calibration over it. */
+export async function planNow($: $, places: Places, path: string,
+  now: number): Promise<{ prepared: PreparedClaudeReading; snap: Snapshot;
+    calib: Calib }> {
+  const { raw, payload } = await payloadOf($, path)
+  const prepared = await preparedVia($, places, raw, payload.session_id,
+    payload.model_id || payload.model, now)
+  const snap = seedLimitsSnapshot(baseLimits(prepared), prepared.reading)
+  return { prepared, snap,
+    calib: await calibrationVia($, places, snap, now) }
+}
+
 /** costFigures through `$`, over turns turnsNow read.  `published` is the
  * band's last context window, as windowFor reads the status line's. */
 export async function costDoc($: $, places: Places, path: string,
   turns: Turn[], published: number): Promise<Dict> {
   const now = (await $.clock.now()) / 1000
-  const { raw, payload } = await payloadOf($, path)
-  const prepared = await preparedVia($, places, raw, payload.session_id,
-    payload.model_id || payload.model, now)
-  const snap = seedLimitsSnapshot(baseLimits(prepared), prepared.reading)
-  const calib = await calibrationVia($, places, snap, now)
+  const { prepared, snap, calib } = await planNow($, places, path, now)
   return costFigures(turns, windowFor(turns, published), calib, snap,
     prepared, now, localZone())
 }

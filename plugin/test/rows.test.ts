@@ -30,7 +30,7 @@ import { PROFILES, spanFrom, spanJson } from "../tools/gen-grid-cases.ts";
 import {
   OUT, corpusAgents, document, drawAccount, drawStart, generate, inZone,
 } from "../tools/gen-row-cases.ts";
-import type { AccountCase, BandCase, ReceiptCase }
+import type { AccountCase, AgentRunCase, BandCase, ReceiptCase }
   from "../tools/gen-row-cases.ts";
 
 type File = { settings: { profiles: { [name: string]: Env } };
@@ -38,7 +38,8 @@ type File = { settings: { profiles: { [name: string]: Env } };
   receipt: (ReceiptCase & { rows: unknown[][][]; lines?: string[] })[];
   start: { doc: string; hide: string[]; spans: unknown[][];
     line?: string }[];
-  account: (AccountCase & { row: unknown[][]; line?: string })[] };
+  account: (AccountCase & { row: unknown[][]; line?: string })[];
+  agent_run: (AgentRunCase & { rows: unknown[][][]; lines?: string[] })[] };
 
 const files = readdirSync(OUT).filter((f) => f.endsWith(".json")).sort();
 
@@ -86,7 +87,8 @@ test("each kind of case has one joined line in each file", () => {
   for (const f of files) {
     const data = JSON.parse(readFileSync(pathJoin(OUT, f), "utf8")) as File;
     for (const [kind, list] of Object.entries({ band: data.band,
-      receipt: data.receipt, start: data.start, account: data.account })) {
+      receipt: data.receipt, start: data.start, account: data.account,
+      agent_run: data.agent_run })) {
       const joined = (list as Dict[]).filter((c) =>
         c.lines !== undefined || c.line !== undefined);
       assert.equal(joined.length, list.length ? 1 : 0, `${f} ${kind}`);

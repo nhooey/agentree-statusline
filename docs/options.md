@@ -207,6 +207,10 @@ A `seven_day_*` window not in the table is kept in the reading and drawn nowhere
 `rows.subagents.live` is `always` in the defaults: background subagents keep running between turns, so the band's tree keeps the running and paused ones under 🧵 then, and leaves the ones that ended to the turn's receipt ([Between turns](layout.md#between-turns)).
 `running` draws them only while a turn runs.
 
+`rows.agent-run.transcript` is `true` in the defaults: each run a subagent finishes gets a receipt of its own, one dim row under its task notification, its 💰 🧩 🎯 ⌛ 🤖 🔧 🚦 🔋 🪫 💾 from the agent's own records, and a run continued with SendMessage gets its own under its own notification.
+`false` stamps none.
+It is drawn nowhere live, so its `place` is always `footer` and its `live` always `never`.
+
 `finished-within` is how many seconds a row of the band's tree that finished stays drawn where it stood, ⚫ and its figures as they ended, before it goes: a subagent that ended, and a background shell or Monitor that closed.
 The rows above a finished one stay drawn with it, so it keeps its place in the tree.
 It counts from when the row finished, the agent's last record or the record that closed the task, so a reload does not start it again.

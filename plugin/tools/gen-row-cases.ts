@@ -11,10 +11,12 @@
 //
 // The inputs are the committed figures documents, tests/fixtures/figures/,
 // by id (`<suite>/<name>`), each filled out as plugin/test/figures_doc.ts
-// fills one.  The first terminal profile's file holds every case.  The
-// other profiles' hold a sample, the cases a profile can change: each
-// status document at SAMPLE_COLS in each phase, and every receipt; a padded
-// icon is a cell's, not a width's.  Profiles whose samples come out the
+// fills one, and the agents' files of the subagent sessions,
+// tests/fixtures/transcripts/subagent/.  The first terminal profile's file
+// holds every case.  The other profiles' hold a sample, the cases a
+// profile can change: each status document at SAMPLE_COLS in each phase,
+// every receipt and every agent run; a padded icon is a cell's, not a
+// width's.  Profiles whose samples come out the
 // same share one file.  The start and account cases, which no profile
 // changes, are written once, in the first; plugin/test/rows.test.ts replays
 // them under every profile.  Each file holds:
@@ -30,6 +32,10 @@
 //             `rows`, each row's spans top to bottom
 //   receipt   one case a line: a cost document drawn at `cols` under
 //             `hide`; its lines as spans, `rows`
+//   agent_run one case a line: an agent's file of the subagent sessions,
+//             `agent`, read whole as one run and drawn at `cols` under
+//             `hide` as its receipt under its task notification; its
+//             line as spans, `rows`
 //   start     one case a line: a status document's start line under
 //             `hide`, as `spans`
 //   account   one case a line: a status document's 💳 row drawn at `cols`
@@ -44,7 +50,9 @@
 //
 // Each document's clock is drawn in its own `clock.tz`.  A span is written
 // as the grid's cases write one.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
 import { dirname, join as pathJoin } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settings } from "../src/formatting.ts";
@@ -59,7 +67,13 @@ import type { Phase, RowsPlace } from "../src/band.ts";
 import type { Place } from "../src/options_spec.ts";
 import { DEFAULTS_REL, parseDefaults } from "../src/config.ts";
 import type { Rows } from "../src/config.ts";
-import { receiptLines, startLine } from "../src/receipt.ts";
+import {
+  agentRunLines, agentRunRow, receiptLines, startLine,
+} from "../src/receipt.ts";
+import {
+  _readAgentBytes, agentLabelId, agentRecordsOf,
+} from "../src/claude_records.ts";
+import { decodeLimits } from "../src/figures.ts";
 import { PROFILES, spanJson } from "./gen-grid-cases.ts";
 import { FIGURES, figuresNames, readFigures } from "../test/figures_doc.ts";
 
@@ -293,6 +307,60 @@ export function drawReceipt(st: Settings, fig: Dict, c: ReceiptCase):
   return inZone(fig, () => receiptLines(st, fig, c.cols, c.hide));
 }
 
+/** A subagent run's case: the agent file `agent`, by its path under
+ * AGENT_RUNS, its whole file one run that took AGENT_RUN_MS, drawn at
+ * `cols` under `hide`. */
+export type AgentRunCase = { agent: string; cols: number; hide: string[] };
+
+/** The subagent sessions' folder, whose agents' files are the agent run
+ * cases' inputs. */
+export const AGENT_RUNS = pathJoin(HERE, "..", "..", "tests", "fixtures",
+  "transcripts", "subagent");
+// How long each case's run took; the plan reading its 🔋 🪫 are drawn
+// under, TREE_DOC's, and the calibration its shares are worked out over,
+// with every record inside both windows.
+const AGENT_RUN_MS = 754_000;
+const AGENT_RUN_CALIB = { sess: 0.25, week: 2.5 };
+// The agent drawn at every width and under every hide set; the rest are
+// drawn at SAMPLE_COLS.
+const AGENT_RUN_WIDE = "01-mixed/subagents/agent-d1.jsonl";
+
+/** Every agent file under AGENT_RUNS, by its path under it, sorted. */
+export function agentRunFiles(): string[] {
+  return readdirSync(AGENT_RUNS, { recursive: true, encoding: "utf8" })
+    .filter((p) => /(^|\/)agent-[^/]+\.jsonl$/.test(p)).sort();
+}
+
+/** The agent run case's line: the agent's file read whole as one run,
+ * its sidecar beside it, as agentRunLines draws it under TREE_DOC's plan
+ * reading and AGENT_RUN_CALIB. */
+export function drawAgentRun(st: Settings, c: AgentRunCase): Span[][] {
+  const file = pathJoin(AGENT_RUNS, c.agent);
+  const records = agentRecordsOf([[file,
+    _readAgentBytes(readFileSync(file))]]);
+  const meta = JSON.parse(readFileSync(
+    file.slice(0, -".jsonl".length) + ".meta.json", "utf8")) as Dict;
+  const id = agentLabelId(file);
+  const plan = decodeLimits(document(TREE_DOC).limits);
+  return agentRunLines(st, agentRunRow(st,
+    { id, meta, records, durationMs: AGENT_RUN_MS }, plan, AGENT_RUN_CALIB,
+    {}), c.cols, c.hide);
+}
+
+/** Every agent run case: each agent file at SAMPLE_COLS, and
+ * AGENT_RUN_WIDE at each width and under each hide set. */
+function agentRunCases(): AgentRunCase[] {
+  const out: AgentRunCase[] = agentRunFiles().map((agent) =>
+    ({ agent, cols: SAMPLE_COLS, hide: [] }));
+  for (const cols of COLS.filter((c) => c !== SAMPLE_COLS)) {
+    out.push({ agent: AGENT_RUN_WIDE, cols, hide: [] });
+  }
+  for (const hide of HIDES) {
+    out.push({ agent: AGENT_RUN_WIDE, cols: HIDE_COLS, hide: [...hide] });
+  }
+  return out;
+}
+
 /** The start line under `hide`. */
 export function drawStart(st: Settings, fig: Dict,
   hide: readonly string[] = []): Span[] {
@@ -369,8 +437,9 @@ function caseText(c: object, spans: Dict, joined: Dict | null): string {
 
 /** The cases under one profile's settings, as the file's text after its
  * settings line: every case, or under `sample` the cases a profile can
- * change, each status document at SAMPLE_COLS in each phase and every
- * receipt, and no start or account case, which no profile changes. */
+ * change, each status document at SAMPLE_COLS in each phase, every receipt
+ * and every agent run, and no start or account case, which no profile
+ * changes. */
 function cases(st: Settings, sample: boolean): string {
   const band: string[] = [], receipt: string[] = [], start: string[] = [];
   const account: string[] = [];
@@ -411,11 +480,18 @@ function cases(st: Settings, sample: boolean): string {
         receipt.length ? null : { lines: got.map((r) => join(r)) }));
     }
   }
+  const agentRun: string[] = [];
+  for (const c of agentRunCases()) {
+    const got = drawAgentRun(st, c);
+    agentRun.push(caseText(c, { rows: rowsJson(got) },
+      agentRun.length ? null : { lines: got.map((r) => join(r)) }));
+  }
   const list = (name: string, lines: string[]): string =>
     ' "' + name + '": [\n' + lines.map((l) => "  " + l).join(",\n") +
     "\n ]";
   return [list("band", band), list("receipt", receipt), list("start", start),
-    list("account", account)].join(",\n") + "}\n";
+    list("account", account), list("agent_run", agentRun)].join(",\n") +
+    "}\n";
 }
 
 /** Every file, by name: the first profile's every case, and the other
@@ -442,7 +518,8 @@ if (import.meta.main) {
     writeFileSync(pathJoin(OUT, name), text);
     const j = JSON.parse(text);
     process.stdout.write(`rows/${name.padEnd(22)} ${j.band.length} band, ` +
-      `${j.receipt.length} receipt, ${j.start.length} start and ` +
-      `${j.account.length} account cases\n`);
+      `${j.receipt.length} receipt, ${j.start.length} start, ` +
+      `${j.account.length} account and ${j.agent_run.length} agent run ` +
+      `cases\n`);
   }
 }

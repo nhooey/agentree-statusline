@@ -12,8 +12,10 @@
 //   AssistantMessage  under the answer of a turn Claude Code closes with
 //                 no line, the turn's receipt (underAnswer);
 //   UserMessage   under a prompt typed at the composer, its turn's tag;
-//                 and a message another agent sent, folded, as that
-//                 agent's task and the message's first line;
+//                 a message another agent sent, folded, as that agent's
+//                 task and the message's first line; and under a
+//                 subagent's task notification, the receipt of the run
+//                 it reports on (fileAgentRun);
 //   AgentRow      Claude Code's agent panel row of each agent the band's
 //                 tree draws, hidden (agent-panel-dedupe).
 //
@@ -21,7 +23,9 @@
 // ended and Claude Code has written its records, the plugin stamps them,
 // frozen, as the receipt its closing line draws (stamp).  A load stamps
 // the last finished turn if the load before stopped short of it
-// (stampMissed).
+// (stampMissed).  Each run a subagent finishes gets a receipt of its own,
+// filed as the run ends and drawn under its task notification
+// (fileAgentRun).
 //
 // The handlers do the reading (edges.ts and the modules it reads with) and
 // file what they read: the status document in `$.state`, so a new one
@@ -51,7 +55,8 @@ import {
 } from '../src/band.ts'
 import type { BandOpts, RowsLive, RowsPlace } from '../src/band.ts'
 import {
-  answerText, billedNothing, closingLine, newestBilled, receiptScoped,
+  agentRunEnd, agentRunLines, agentRunRecords, agentRunRow, answerText,
+  billedNothing, closingLine, newestBilled, notifiedRun, receiptScoped,
   stampedOf, startTag, tagsHidden, turnKey,
   withEngineDuration,
 } from '../src/receipt.ts'
@@ -71,13 +76,13 @@ import {
   drawEnd, drawNext, drawStart, ioSinceLast, ioText, noteDrawing,
 } from './profile.ts'
 import { agentsChanged, agentsNow, senderOf } from './senders.ts'
-import { forgetAgentFiles } from './transcripts.ts'
+import { agentRecordsById, forgetAgentFiles } from './transcripts.ts'
 import {
   defaultsError, options, optionsFor, readConfig,
 } from './configuration.ts'
 import {
-  costDoc, lastFinishedMs, permissionModeOf, pruneSessions, seen, statusDoc,
-  transcriptPath, turnsNow,
+  costDoc, lastFinishedMs, permissionModeOf, planNow, pruneSessions, seen,
+  statusDoc, transcriptPath, turnsNow,
 } from './edges.ts'
 import { log } from './log.ts'
 import { instructEta } from './eta_instruction.ts'
@@ -945,6 +950,98 @@ function holdWhile($: $, hold: number, work: () => Promise<void>): void {
   })().catch((err) => log($, 'hold not ended', err))
 }
 
+/** The store's key for a subagent's receipts: its session and its id. */
+export const agentRunsKey = (session: string, agent: string) =>
+  'agent-runs:' + sha256Hex(session + '\0' + agent).slice(0, 32)
+
+/** A subagent's receipts as filed under agentRunsKey: one for each run it
+ * finished, in the order they finished, so a run's count of finishes is
+ * its place in the list.  Each has the turn it ran as (turn.complete's
+ * `turnId`), how long it took, where its records end in the agent's file,
+ * past which the next run's records start, and its drawn line, if any. */
+type AgentRunFiled = { turn: string; durationMs: number; end: number;
+  rows: { scope: string; spans: Span[] }[] }
+type AgentRuns = { runs: AgentRunFiled[] }
+
+/** The runs filed for agentRunsKey `key`, none where none is. */
+async function agentRunsOf($: $, key: string): Promise<AgentRunFiled[]> {
+  return ((await $.store.get(key)) as AgentRuns | undefined)?.runs ?? []
+}
+
+// The subagent runs being filed, by key and turn, so two turn.completes of
+// one run file it once even before the first has filed it.
+const filingRuns = new Set<string>()
+
+/** Files the receipt of the run of subagent `agent` that ended as turn
+ * `turn`, after `durationMs`, under agentRunsKey, for its task
+ * notification to draw (agentRunRow, notifiedRun).  The agent's file is
+ * read every CONFIG.receiptPollMs until the run bills a request and two
+ * reads agree on its records, for up to CONFIG.receiptWaitMs: the run's
+ * records are the file's past where the agent's run before ended
+ * (agentRunRecords), so a run continued with SendMessage bills its own.
+ * Laid out as the turn's receipt is, at the band's width, hint-inset
+ * columns in, dim.  Each run is filed once, by its turn; one that billed
+ * nothing, as `usage` (whether turn.complete counted any request) or the
+ * file tells, is logged and nothing filed.  Nothing is filed while
+ * rows.agent-run.transcript is false. */
+async function fileAgentRun($: $, agent: string, turn: string,
+  durationMs: number, usage: boolean): Promise<void> {
+  const o = options()
+  if (o === null || !o.rows['agent-run'].transcript) return
+  const shown = quote(agent)
+  if (!usage) {
+    await log($, 'no agent receipt: the run billed nothing: ' + shown)
+    return
+  }
+  const key = agentRunsKey(await $.session.id(), agent)
+  const once = key + '\0' + turn
+  if (filingRuns.has(once)) return
+  filingRuns.add(once)
+  try {
+    const before = await agentRunsOf($, key)
+    if (before.some((r) => r.turn === turn)) return
+    const after = before.at(-1)?.end ?? 0
+    const where = await placesFor($)
+    const deadline = (await $.clock.now()) + CONFIG.receiptWaitMs
+    let last = ''
+    for (;;) {
+      const path = await transcriptPath($, where)
+      const got = path ? await agentRecordsById($, path, agent) : null
+      const records = got ? agentRunRecords(got.records, after) : []
+      const seen = records.length
+        ? JSON.stringify([records.length, agentRunEnd(records, after)]) : ''
+      const late = (await $.clock.now()) >= deadline
+      if (path && got && seen && (seen === last || late)) {
+        const now = (await $.clock.now()) / 1000
+        const { prepared, snap, calib } = await planNow($, where, path, now)
+        const st = await settingsOf($, o)
+        const row = agentRunRow(st,
+          { id: agent, meta: got.meta, records, durationMs },
+          prepared.limits, calib, snap)
+        const rows = agentRunLines(st, row, bandCols || 80, o.hide,
+          o.hintInset).map((spans) => ({ scope: 'agent', spans }))
+        // Read again: what was filed is added to, never written over.
+        const runs = await agentRunsOf($, key)
+        const kept: AgentRuns = { runs: [...runs,
+          { turn, durationMs, end: agentRunEnd(records, after), rows }] }
+        await remember($, 'agent-runs', key, kept)
+        await log($, 'agent receipt: ' + shown + ' run ' +
+          quote(runs.length + 1) + ' filed')
+        return
+      }
+      if (late) {
+        await log($, 'no agent receipt: the run was not billed within ' +
+          CONFIG.receiptWaitMs / 1000 + 's: ' + shown)
+        return
+      }
+      last = seen
+      await $.clock.sleep(CONFIG.receiptPollMs)
+    }
+  } finally {
+    filingRuns.delete(once)
+  }
+}
+
 /** A row of spans as Text: each span a nested Text in its own colour,
  * named in spec and drawn as its hex. */
 function line(Text: any, spans: readonly Span[], key: string,
@@ -1338,6 +1435,10 @@ export const register: Register = on => {
     if (e.agentId) {
       agentsChanged()
       void refresh($).catch((err) => log($, 'refresh', err))
+      // The run's own receipt, under its task notification: not awaited,
+      // as the turn's stamp is not, since it waits on the agent's file.
+      void fileAgentRun($, e.agentId, e.turnId, e.durationMs,
+        e.usage !== undefined).catch((err) => log($, 'no agent receipt', err))
       return result
     }
     // The band keeps the turn's 🎤 and 🎮 until its receipt is stamped
@@ -1692,6 +1793,36 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {row}
           {line(Text, tag, 'tag', true)}
+        </Box>
+      )
+    } finally {
+      drawEnd(draw)
+    }
+  })
+
+  // A subagent's task notification: under Claude Code's row, the receipt
+  // of the run it reports on (fileAgentRun), the agent's run whose
+  // duration is nearest the notification's (notifiedRun), on the band's
+  // columns as the turn's receipt is.  Nothing until it is filed.
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    const draw = drawStart('UserMessage')
+    try {
+      const row = await drawNext(draw, () => next(e))
+      const task = e.props.task
+      if (e.props.origin.kind !== 'task-notification' || !task?.id) {
+        return row
+      }
+      await read($, filed)
+      const runs = await agentRunsOf($,
+        agentRunsKey(await $.session.id(), task.id))
+      const at = notifiedRun(runs, task.durationMs)
+      const lines = at < 0 ? [] : runs[at].rows
+      if (!lines.length) return row
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column">
+          {row}
+          {lines.map((l, i) => line(Text, l.spans, 'agentRun' + i))}
         </Box>
       )
     } finally {
