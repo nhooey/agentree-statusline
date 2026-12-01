@@ -147,7 +147,14 @@ function engine(disk: Disk, clock: { ms: number }, fail: Faults) {
         });
       },
     },
-    clock: { async now() { return clock.ms; } },
+    clock: {
+      async now() { return clock.ms; },
+      // The clock never moves on its own: a sleep ends only when aborted.
+      sleep(_ms: number, opts?: { signal?: AbortSignal }) {
+        return new Promise<void>((_, fail) => opts?.signal?.addEventListener(
+          "abort", () => fail(new Error("aborted"))));
+      },
+    },
     env: {
       async get(name: string) {
         return ({ HOME: "/home", AGENTREE_STATUSLINE_STATE_DIR: "/state",
@@ -705,3 +712,29 @@ test("a label reads its meta file as last read until it is read again",
     await tr.agentFiles(w.$, w.transcript);
     assert.deepEqual(tr.labelOf(jsonlOf(a)), was);
   });
+
+// A refresh and a subagent receipt read the agents at once: each reads on
+// the folds the module holds, in place, so the later waits on the earlier
+// and finds nothing new to read.
+test("two agent readings at once read each file on once, the later " +
+  "waiting on the earlier", async () => {
+  const w = new World("overlap");
+  tr.forgetAgentFiles();
+  apply(w, { kind: "appear", id: "a1", nested: false, lines: 3 }, () => {});
+  apply(w, { kind: "meta", id: "a1", finished: false, bom: false }, () => {});
+  await tr.agentReadings(w.$, w.transcript);
+  apply(w, { kind: "grow", id: "a1", lines: 4, half: false }, () => {});
+  const path = jsonlOf(w.agents.get("a1")!);
+  const reads: string[] = [];
+  const $ = { ...w.$, fs: { ...w.$.fs,
+    read(p: string, opts?: { as?: string }) {
+      reads.push(p);
+      return w.$.fs.read(p, opts);
+    } } };
+  const [a, b] = await Promise.all([tr.agentReadings($, w.transcript),
+    tr.agentReadings($, w.transcript)]);
+  assert.equal(reads.filter((p) => p === path).length, 1);
+  assert.deepEqual(b, a);
+  tr.forgetAgentFiles();
+  assert.deepEqual(a, await tr.agentReadings(w.$, w.transcript));
+});

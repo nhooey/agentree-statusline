@@ -25,8 +25,9 @@ compaction stays as it is, billed in the receipt of the turn it landed in.
 **A subagent's.** One row on the receipt's grid, at `hint-inset`, dim as
 the receipt's rows are:
 
-- **Label:** 🤖 and the agent's name, its `.meta.json` description, else
-  its type, as the panel names it.
+- **Label:** the kind glyph its `.meta.json` type gives, 🏁, and the
+  agent's name, its description, else its type, else its id, as the
+  band's stamped tree draws an agent that ended.
 - **Cells:** 🎤's, from the agent's own records: 💰 its dollars, 🧩 its
   tokens, 🎯 its cache rate, ⌛ how long it ran (`turn.complete`'s
   `durationMs`), its 🤖/🔧 split, its diff lines, and its 🪫 shares of
@@ -52,18 +53,42 @@ has `status` `async_launched` and an `agentId` whether or not the call asks
 for the background, so every subagent ends in a task notification and none
 in a `ToolResult` of its own. A `/compact` draws no `CommandOutput`.
 
-An agent continued with SendMessage finishes again under the same
-`agentId`; each run is filed under the `agentId` and its count of
-finishes, and drawn under the notification of that run: the run whose
-`turn.complete` `durationMs` is nearest the notification's
-`task.durationMs`, or with none given, the agent's only run. A run bills
-the records of the agent's file past where its run before ended.
+An agent continued with SendMessage, or woken by its own background work,
+finishes again under the same `agentId`; each run is filed under the
+`agentId` by its `turnId`, with when it ended and how long it ran, and
+drawn under the notification of that run. A notification's
+`task.durationMs` counts from when its task began: the spawn, or the
+SendMessage that woke the agent last, since a wake by the agent's own
+background work goes on with the same task. So run i is the
+notification's where some run j, i itself or one before it, began
+`task.durationMs` before run i ended, within `agentRunMatchMs`; of the
+runs that fit, the nearest, unless another fits within `agentRunApartMs`
+as near. A notification no run fits, two fit as well, or with no
+duration draws nothing, so a run never filed (the option off, or before
+the plugin heard it) draws no other run's receipt. A notification whose
+`task.type` names a kind other than `local_agent` draws nothing; a
+subagent's and a shell's leave it out, and a shell's id has no runs.
+
+A run bills the records of the agent's file stamped while it ran, to the
+millisecond: from `durationMs` before its `turn.complete` less
+`agentRunLeadMs`, but not before the run filed before it ended, to that
+end and `agentRunLagMs` more. A continuation written before a run is
+read bills nothing into it. A run the plugin never heard is no bound: the
+next run's lead reaches back past its start, as far as the run filed
+before, and may bill that run's last records.
 
 ## When each is filed
 
-- **A subagent's:** on `turn.complete` with `agentId`, once its file holds
-  the agent's last request, polled as the main receipt polls, for up to
-  `receiptWaitMs`. Filed once per run (`receiptKey`).
+- **A subagent's:** on `turn.complete` with `agentId`, the run is filed
+  at once with no lines, once per run, under `agentRunsKey` (the session
+  and the `agentId`) by its `turnId`, so a notification of a run that is
+  not filed yet, or never is, draws nothing rather than another run's
+  receipt. Its lines are filed once its records' input tokens add up to
+  `turn.complete`'s `usage`, polled as the main receipt polls, for up to
+  `receiptWaitMs`; a run with no `usage` gets none, and an agent with no
+  file is given up after `agentFileReads` reads. Each change to the filed
+  runs bumps their own atom, `agentRuns`, which only the notifications
+  read.
 - **A `/compact`'s:** once the fold shows a new `/compact (manual)` turn,
   on the next refresh after its `compact_boundary` is written. A
   `/compact` raises no `turn.complete` of its own, and its boundary lands
@@ -90,7 +115,11 @@ always `never`.
 3. **`AR3`, a subagent's receipt.** Done: filed on `turn.complete` with
    `agentId` (`fileAgentRun` in `register.tsx`); drawn under the
    notification; `rows.agent-run`; harness tests for an agent's
-   notification, and for an agent continued with SendMessage.
+   notification, an agent continued with SendMessage, one woken by its
+   own background work, a run not filed yet or never, and a continuation
+   written before its run is read. Agent files are read one reading at a
+   time (`agentReadings`), so a receipt's polls and a refresh never fold
+   the same bytes twice, unless one runs past `readLimitMs`.
 4. **`AR4`, the `/compact` receipt.** Filed and drawn as above, with a
    harness test. It needs only `AR1`, but starts after `AR3` lands, since
    both change how `register.tsx` files and draws a receipt.
@@ -103,6 +132,8 @@ always `never`.
 ## Files
 
 `plugin/hooks/register.tsx` (filing and drawing), `plugin/src/receipt.ts` (the
-rows), `plugin/hooks/transcripts.ts` (an agent's records by id),
+rows), `plugin/hooks/transcripts.ts` (an agent's records by id, read one
+reading at a time), `plugin/src/claude_records.ts` (each agent record's
+stamp to the millisecond),
 `plugin/src/options_spec.ts`, `plugin/defaults/config.yaml`,
-`plugin/plugin-tests/band.test.ts`, `docs/layout.md`, `docs/options.md`.
+`plugin/plugin-tests/band.test.ts`, `docs/options.md`.

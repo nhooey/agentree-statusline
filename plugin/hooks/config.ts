@@ -62,6 +62,26 @@ export const CONFIG = {
   // Stop hooks), and how often it looks.
   receiptWaitMs: 30_000,
   receiptPollMs: 500,
+  // How far a subagent run's receipt looks past each end of the run for
+  // its records' stamps, which are to the millisecond, on the clock the
+  // plugin reads.  The run ends when turn.complete is heard, and began
+  // its duration before; heard late, both are late, so the receipt looks
+  // further back than that start, though never past where the agent's
+  // run before ended.  Its last answer is stamped before the run ends, so
+  // it looks little further on: a continuation's first answer, a model
+  // call after it, comes later than this.
+  agentRunLeadMs: 5_000,
+  agentRunLagMs: 500,
+  // How near a notification's time must put its task's start to a run's,
+  // its end less its duration, for it to report on that run
+  // (notifiedRun), and how much nearer than any other run the run it
+  // reports on must be.  The task's time and the run's are measured
+  // apart, some tens of milliseconds from each other.
+  agentRunMatchMs: 500,
+  agentRunApartMs: 100,
+  // How many reads of the session find no file for a subagent before its
+  // receipt is given up, rather than read for all of receiptWaitMs.
+  agentFileReads: 3,
   // How long the band keeps a done turn's 🎤 and 🎮 rows after its receipt
   // is stamped, so the receipt is there before they go.
   receiptHoldMs: 1_000,

@@ -45,6 +45,9 @@ declare module 'claude-code' {
       /** Bumped when a receipt is filed under its turn's answer, for a turn
        * Claude Code closes with no line, so the answers draw again. */
       answered: number;
+      /** Bumped when a subagent's runs are filed or their receipts added,
+       * so the task notifications, and nothing else, draw again. */
+      agentRuns: number;
       /** Seconds since the epoch the band and the footer draw their clocks
        * at, moved each second between reads; 0 before the first. */
       now: number;
