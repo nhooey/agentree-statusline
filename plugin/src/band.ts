@@ -715,17 +715,20 @@ function accountPieces(st: Settings, fig: Dict, hide: readonly string[],
 }
 
 /** The paths the 💳 row sheds, one at a time and in this order, while it
- * is too wide for its row: 🎨, 🔀, 📁, 📅, 🕐, then the windows' 🔜.  What
- * is left after them all is cut with `…`. */
+ * is too wide for its row: 🎨, 🔀, 📁, the credits (⛅ 🎁 💵 💸 🎫, every
+ * piece under `credits`, together), 📅, 🕐, then the windows' 🔜.  What is
+ * left after them all is cut with `…`. */
 export const ACCOUNT_SHED: readonly string[] = ["workspace.style",
-  "workspace.pr", "workspace.dir", "clock.date", "clock.time", "plan.reset"];
+  "workspace.pr", "workspace.dir", "credits", "clock.date", "clock.time",
+  "plan.reset"];
 
 /** The 💳 account as a row of its own, in its colours: what is the
  * project's on the left and what is global on the right.  The workspace,
  * 📦 🌿 📁 🔀 🎨, from the row's first column, `indent` blanks in; then 💳
  * and its windows, FOOTER_GAP columns before 📅 🕐, flush right, ending
  * where the band's rows end at `cols`.  Too wide, it sheds ACCOUNT_SHED's
- * paths, then is cut with `…`.  None under the hide path `account`. */
+ * paths, each with the pieces under it, then is cut with `…`.  None under
+ * the hide path `account`. */
 export function accountLine(st: Settings, fig: Dict, hide: readonly string[],
   cols: number, home = "", indent = 0, rooted = false): Span[] {
   let pieces = accountPieces(st, fig, hide, home, rooted);
@@ -754,7 +757,7 @@ export function accountLine(st: Settings, fig: Dict, hide: readonly string[],
       return [...lead, ...cut(ws.length && tail.length ? [...ws, gap, ...tail]
         : [...ws, ...tail], room, st.widths)];
     }
-    pieces = pieces.filter((p) => p.path !== path);
+    pieces = pieces.filter((p) => !hidden([path], p.path));
   }
 }
 

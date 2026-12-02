@@ -250,9 +250,14 @@ The account's dollar credits are read apart from its plan windows, since `auto` 
 Every 5 minutes the plugin asks the account's usage endpoint as the session, as `experimental-claude-oauth` does, and keeps the `credits` it gives in one small file per signed-in account, source `credits`, period `credits`.
 
 - **The cloud session credit:** each window of the answer with a dollar limit, taken by its fields and never its name, is a `cloud` credit: its dollars left, its limit, what it has spent, and its reset as its expiry.
-- **Extra usage:** an `extra` credit while it is on and has a monthly cap, what is left of the cap, the cap, and what it has spent.
+- **Extra usage:** an `extra` credit while it is on and has a monthly cap, what is left of the cap, the cap, and what it has spent, with no expiry.
+- **The Claude Console's credits:** the usage endpoint has none, and the Console refuses the session's credential, so the promotional credits (`promo`), the prepaid balance (`prepaid`) and the guest passes (`passes`) come only from the option [`credits.command`](options.md#the-credits), a program of your own printing `{"schema_version": 1, "credits": [...]}` in the format above.
+  It is run the way a [custom command](#writing-a-custom-command) is, at the same 5-minute pace, after the usage endpoint is asked; the plugin holds no secret for it, so a program that needs one fetches its own, through `secretspec run` or the like.
+  Its credits follow the endpoint's in the reading, and an id the endpoint already gave is dropped.
 - **A failed ask** keeps the last credits, and the next ask waits out the same 5 minutes.
-  With no signed-in account nothing is asked or kept.
+  With no signed-in account the usage endpoint is not asked, and the command's credits alone are kept, under the option `account`; with neither, nothing is asked or kept.
+
+The 💳 row draws them by the option [`credits`](options.md#the-credits); [The rows](layout.md#the-rows) shows how.
 
 ### Calibration cache
 

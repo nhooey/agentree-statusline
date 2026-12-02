@@ -414,6 +414,49 @@ test("the 💳 row draws 🔀 and 🎨, each hidden by its path, and sheds in or
     assert.ok(plain([], 30).endsWith("…"));
   });
 
+test("a narrow 💳 row sheds its credits whole, after 📁 and before 📅 🕐",
+  () => {
+    const st = settings({});
+    const base = document("status/04-pr-and-style");
+    const now = (base.clock as Dict).now as number;
+    const drawn = (credit: Dict) => ({ credit, tint: null });
+    const fig = { ...base, credits: { original: false, drawn: [
+      drawn({ id: "c", kind: "cloud", remaining: 4.42, granted: 250,
+        expires_at: now + 15 * 3600 }),
+      drawn({ id: "p", kind: "promo", remaining: 200, granted: 200,
+        expires_at: now + 9.6 * 86400 })] } };
+    const plain = (cols: number) =>
+      stripAnsi(join(inZone(fig, () => accountLine(st, fig, [], cols))));
+    const cloud = "⛅ $4.4 🔜 15h", promo = "🎁 $200 🔜 9.6d";
+    const wide = plain(200);
+    assert.ok(wide.includes(cloud + "  " + promo + "    📅"), wide);
+    // At every width both credits are drawn whole or neither is; they go
+    // only once 🎨 🔀 📁 have, and before 📅 and 🕐 do.
+    for (let cols = 200; cols >= 30; cols--) {
+      const line = plain(cols);
+      const has = (m: string): boolean => line.includes(m);
+      if (has("⛅") || has("🎁")) {
+        assert.ok(has(cloud) && has(promo), cols + " " + line);
+      } else {
+        assert.ok(!has("🎨") && !has("🔀") && !has("📁"), cols + " " + line);
+      }
+      if (!has("📅") || !has("🕐")) assert.ok(!has("⛅"), cols + " " + line);
+    }
+    // Narrow enough for the credits to go, and 📅 🕐 to stay.
+    const credited = plain(110);
+    assert.ok(!credited.includes("⛅") && !credited.includes("🎁") &&
+      credited.includes("📅") && credited.includes("🕐") &&
+      !credited.includes("…"), credited);
+    // Narrower still, 📅 and 🕐 go too, and no credit comes back.
+    const narrower = plain(70);
+    assert.ok(!narrower.includes("📅") && !narrower.includes("🕐") &&
+      !narrower.includes("⛅") && !narrower.includes("$"), narrower);
+    // Narrower again, the 🔜s go and the windows stay.
+    const bare = plain(64);
+    assert.ok(!bare.includes("🔜") && bare.includes("🔋") &&
+      bare.includes("🪫") && !bare.includes("…"), bare);
+  });
+
 test("rows inset under the footer line keep the columns of a row at full width", () => {
   // Claude Code draws the footer line's container hint-inset columns in;
   // drawn at the full width there, every cell of the band stood that many
