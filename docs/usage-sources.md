@@ -254,8 +254,17 @@ Every 5 minutes the plugin asks the account's usage endpoint as the session, as 
 - **The Claude Console's credits:** the usage endpoint has none, and the Console refuses the session's credential, so the promotional credits (`promo`), the prepaid balance (`prepaid`) and the guest passes (`passes`) come only from the option [`credits.command`](options.md#the-credits), a program of your own printing `{"schema_version": 1, "credits": [...]}` in the format above.
   It is run the way a [custom command](#writing-a-custom-command) is, at the same 5-minute pace, after the usage endpoint is asked; the plugin holds no secret for it, so a program that needs one fetches its own, through `secretspec run` or the like.
   Its credits follow the endpoint's in the reading, and an id the endpoint already gave is dropped.
-- **A failed ask** keeps the last credits, and the next ask waits out the same 5 minutes.
-  With no signed-in account the usage endpoint is not asked, and the command's credits alone are kept, under the option `account`; with neither, nothing is asked or kept.
+- **A failed ask** of one source, the usage endpoint or the `credits` option's `command`, keeps that source's last credits beside the other's fresh ones, and the next ask waits out the same 5 minutes.
+  The endpoint fails when it answers with an error, or with a body that isn't a JSON object; the command fails when it exits with an error or prints no reading.
+  A source that answers with no credits keeps none of its own, and so does a source that isn't asked: the endpoint with no signed-in account or no first-party credential (Bedrock, Vertex, an API key or a gateway), and the command while none is set.
+  The file tags each credit with the source that gave it and the time that source last answered.
+  A credit with no source counts as the endpoint's in a signed-in account's file and as the command's in the `account` option's, and one with no time was read at the file's `as_of`.
+  The file's `as_of` is the time of the last ask any source answered, and stays as it was when none did.
+  The 🎮 row's measured fall in the paying credit's balance goes by that credit's own read time, so an ask its source failed never counts as a fresh reading of it.
+  The ask merges against the file as it stands once both sources are done, so a fresher save by another session is kept.
+  A kept credit gives way to a fresh one with the same id, the endpoint's wins when both give one, and an expired one is kept but never drawn.
+  A kept credit is drawn for an hour after its source last answered, then stays in the file undrawn until the source answers again.
+  With no signed-in account only the command's credits are kept, in a file under the `account` option's label.
 
 The 💳 row draws them by the option [`credits`](options.md#the-credits); [The rows](layout.md#the-rows) shows how.
 

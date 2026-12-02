@@ -51,7 +51,9 @@ import {
 } from './engine.ts'
 import type { Places } from './engine.ts'
 import { agentReadings, foldOf, turnsVia } from './transcripts.ts'
-import { creditsVia, preparedVia } from './usage.ts'
+import {
+  creditReadAt, creditsVia, preparedVia, recentCredits,
+} from './usage.ts'
 import { calibrationVia } from './calibration.ts'
 import { agentsDoc } from './subagents.ts'
 import { withShellLines } from './background.ts'
@@ -297,9 +299,9 @@ export async function statusDoc($: $, places: Places): Promise<Dict> {
     cwd: payload.current_dir,
   }, payload.current_dir, places.home) : null
   // And only when there are some: the credits the 💳 row draws, by the
-  // option.
-  const drawn = o === null ? [] : drawnCredits(credits.credits, o.credits,
-    now)
+  // option, of those read within CREDITS_DRAWN_FOR.
+  const drawn = o === null ? [] : drawnCredits(recentCredits(credits, now),
+    o.credits, now)
   const spending = await spendingVia($, payload.session_id, doc, tr, turns,
     credits, now)
   return { ...doc, ...agents ? { agents } : {}, ...github ? { github } : {},
@@ -382,7 +384,10 @@ async function spendingVia($: $, session: string, doc: Dict, tr: Transcript,
     ? was.spell : nextSpell(was.spell, session, kind, now)
   const credit = spell.kind === null ? null
     : payingCredit(spell.kind, owned, now)
-  const bracket = nextBracket(was.bracket, session, credit, asOf)
+  // The paying credit as of its own source's last answer: the other
+  // source's answer doesn't read it again.
+  const readAt = creditReadAt(credits, credit)
+  const bracket = nextBracket(was.bracket, session, credit, readAt)
   if (spell !== was.spell || bracket !== was.bracket) {
     await $.state.set({ plugin: 'agentree-statusline', key: 'spending' },
       { spell, bracket })
@@ -403,7 +408,7 @@ async function spendingVia($: $, session: string, doc: Dict, tr: Transcript,
     open = null
   }
   return spendingOf(spell, open, tr === EMPTY_TRANSCRIPT ? null
-    : tr.own_parts, turns, measuredFall(bracket, credit, asOf, start))
+    : tr.own_parts, turns, measuredFall(bracket, credit, readAt, start))
 }
 
 /** The session's turns as readTurns makes them from the transcript as it
