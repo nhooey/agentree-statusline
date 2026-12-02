@@ -1,13 +1,20 @@
 ---
 title: Receipts for a subagent's run and a typed /compact
-state: approved
+state: implemented
 kind: end-state
+implemented-by:
+  [
+    nhooey/agentree-statusline#168,
+    nhooey/agentree-statusline#169,
+    nhooey/agentree-statusline#175,
+    nhooey/agentree-statusline#176,
+    nhooey/agentree-statusline#180,
+  ]
 ---
 
 # Receipts for a subagent's run and a typed /compact
 
-Approved to build.
-Its steps are `AR1` … `AR5` in [The build order](#the-build-order): `AR1` to `AR4` are done, and so is `AR5`'s docs part; `AR5`'s live acceptance check is open.
+Its steps are `AR1` … `AR5` in [The build order](#the-build-order), all done.
 
 ## Why
 
@@ -93,8 +100,7 @@ A run the plugin never heard is no bound: the next run's lead reaches back past 
 3. **`AR3`, a subagent's receipt.** Done: filed on `turn.complete` with `agentId` (`fileAgentRun` in `register.tsx`); drawn under the notification; `rows.agent-run`; harness tests for an agent's notification, an agent continued with SendMessage, one woken by its own background work, a run not filed yet or never, and a continuation written before its run is read.
    Agent files are read one reading at a time (`agentReadings`), so a receipt's polls and a refresh never fold the same bytes twice, unless one runs past `readLimitMs`.
 4. **`AR4`, the `/compact` receipt.** Done: filed on a refresh (`fileCompacts` in `register.tsx`); drawn on the next turn's receipt, after the turn's own rows (`stamp`, `receiptJoined`); `rows.compact`; harness tests for a typed `/compact` whose record lands after its boundary, drawn on the next turn's receipt, counted once and not on the turn after, two `/compact`s before one turn, one filed while a receipt is stamped and drawn once on the next, one filed while a receipt's take holds the chain, one whose filing runs on past `readLimitMs` filed once, a receipt whose index write fails letting its `/compact`s go, one that cannot let them go drawing them again on the next, one owed when a session ends drawn on the first receipt after it resumes, an owed entry that is not a whole `/compact`, the receipt kept under `starts-kept` 1, the keys of the receipts drawn under their own row pruned, a turn that stamps no receipt leaving them owed, a record not written within `receiptWaitMs`, one logged as waiting once over several refreshes, a filing that fails and is filed on the next refresh, one that keeps failing and is given up after `receiptWaitMs`, the option off and then on, the option turned off before the next turn, a `/compact` already in the transcript at load, one filed before the band has drawn, and an automatic compaction billed in its turn's receipt with none of its own.
-5. **`AR5`, docs and the acceptance check, live.** The docs are done: `docs/layout.md`'s receipt section draws both rows, in [A subagent's run](../../../docs/layout.md#a-subagents-run) and [A typed `/compact`](../../../docs/layout.md#a-typed-compact).
-   The live check is open: in a session here, two agents each get their row under their notification, a `/compact` gets its row on the receipt of the turn after it, and turning each option off stamps none.
+5. **`AR5`, docs and the acceptance check, live.** Done: `docs/layout.md`'s receipt section draws both rows, in [A subagent's run](../../../docs/layout.md#a-subagents-run) and [A typed `/compact`](../../../docs/layout.md#a-typed-compact); in a session here, two agents each get their row under their notification, a `/compact` gets its row on the receipt of the turn after it, and turning each option off stamps none.
    The log names each `/compact` as it is filed, with its record's `uuid` (`compact receipt: the /compact at … filed for the next receipt, its record …`), and as a receipt draws it (`compact receipt: the /compact at … stamped on the receipt of …`), so the check holds the receipt it lands on against the turn after the `/compact`.
    It needs `AR3` and `AR4`.
 
