@@ -251,8 +251,17 @@ Every 5 minutes the plugin asks the account's usage endpoint as the session, as 
 
 - **The cloud session credit:** each window of the answer with a dollar limit, taken by its fields and never its name, is a `cloud` credit: its dollars left, its limit, what it has spent, and its reset as its expiry.
 - **Extra usage:** an `extra` credit while it is on and has a monthly cap, what is left of the cap, the cap, and what it has spent.
-- **A failed ask** keeps the last credits, and the next ask waits out the same 5 minutes.
-  With no signed-in account nothing is asked or kept.
+- **A failed ask** of one source, the usage endpoint or the `credits` option's `command`, keeps that source's last credits beside the other's fresh ones, and the next ask waits out the same 5 minutes.
+  The endpoint fails when it answers with an error, or with a body that isn't a JSON object; the command fails when it exits with an error or prints no reading.
+  A source that answers with no credits keeps none of its own, and so does a source that isn't asked: the endpoint with no signed-in account or no first-party credential (Bedrock, Vertex, an API key or a gateway), and the command while none is set.
+  The file tags each credit with the source that gave it and the time that source last answered.
+  A credit with no source counts as the endpoint's in a signed-in account's file and as the command's in the `account` option's, and one with no time was read at the file's `as_of`.
+  The file's `as_of` is the time of the last ask any source answered, and stays as it was when none did.
+  The 🎮 row's measured fall in the paying credit's balance goes by that credit's own read time, so an ask its source failed never counts as a fresh reading of it.
+  The ask merges against the file as it stands once both sources are done, so a fresher save by another session is kept.
+  A kept credit gives way to a fresh one with the same id, the endpoint's wins when both give one, and an expired one is kept but never drawn.
+  A kept credit is drawn for an hour after its source last answered, then stays in the file undrawn until the source answers again.
+  With no signed-in account only the command's credits are kept, in a file under the `account` option's label.
 
 ### Calibration cache
 
