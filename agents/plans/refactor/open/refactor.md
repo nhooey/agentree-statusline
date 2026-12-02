@@ -113,9 +113,10 @@ beside the ones its row names.
 | 3 | 3 | [SM1 A subagent's status](../closed/agent-status.md) | M | 5M | $5 | — |
 | 3 | 4 | [SM1b A parked agent keeps its fold](../closed/parked-folds.md) | S | 1M | $1 | 5 |
 | 3 | 5 | [SM9 What a thread is doing](thread-mode.md) | S | 2M | $2 | 4 |
-| 3 | 6 | [SM8 An ETA's reading](eta-reading.md) | M | 3M | $3 | — |
-| 3 | 7 | [RF7 The band's modules](band-boundaries.md) | M | 4M | $4 | — |
-| 3 | 8 | [RF6 Records decoded once](py-accessors.md) | L | 15M | $15 | — |
+| 3 | 6 | [SM1c An agent lingers past its ETA's run-out](linger-from-hold-end.md) | S | 1M | $1 | — |
+| 3 | 7 | [SM8 An ETA's reading](eta-reading.md) | M | 3M | $3 | — |
+| 3 | 8 | [RF7 The band's modules](band-boundaries.md) | M | 4M | $4 | — |
+| 3 | 9 | [RF6 Records decoded once](py-accessors.md) | L | 15M | $15 | — |
 
 - **RF4 before SM2** (`needs`): SM2 edits `records/eta.ts` and
   `records/turns.ts`.
@@ -129,6 +130,9 @@ beside the ones its row names.
 - **RF1 first in wave 3:** it clears what later nodes would otherwise
   type.
 - **SM1b changes no fixture.**
+- **SM1c changes behaviour and the docs,** after SM9 (`needs`), as both
+  edit `agent_lifecycle.ts`, and before RF7 (`needs`), which moves
+  `band_tree.ts`; the rest go on without it.
 - **RF6** is about eight PRs, one module each, smallest first, and can
   start on the modules RF3 and RF7 do not touch (`credits.ts`,
   `spending.ts`, `claude_sources.ts`, `sources.ts`) as soon as RF4 is in.
@@ -136,7 +140,7 @@ beside the ones its row names.
 Every PR's acceptance test is `tests` passing with `generated` finding
 the tree clean, and `typecheck`.
 
-The plan comes to 70.5M tokens, about $70.50, 7.05% of the weekly limit.
+The plan comes to 71.5M tokens, about $71.50, 7.15% of the weekly limit.
 Tokens per node are estimates from the size of the change and the files
 to be read. Dollars at about $1 per million tokens: Claude Opus 5.5's
 $4 in, $20 out and $0.20 per million cache reads, for an agent run that
