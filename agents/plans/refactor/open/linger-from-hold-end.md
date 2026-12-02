@@ -1,6 +1,6 @@
 ---
 title: SM1c An agent lingers past its ETA's run-out
-state: proposed
+state: approved
 kind: implementation
 part-of: refactor
 needs: [agent-status, thread-mode]
