@@ -21,16 +21,20 @@ import type { Span, SpanLike } from "./spans.ts";
 import { isDict, pyGet, pyOr, pyTruthy } from "./py.ts";
 import type { Dict } from "./py.ts";
 import { firstMax, firstMin, toFloat, valueText } from "./exact.ts";
-import { WAITING_TOOLS, etaFinish, squash } from "./claude_records.ts";
+import {
+  WAITING_TOOLS, etaFinish, parseEtaReport, squash,
+} from "./claude_records.ts";
+import type { EtaReport } from "./claude_records.ts";
 import {
   holdsParent, lifecycle, parseStatus, stopped,
 } from "./agent_lifecycle.ts";
 import type { Lifecycle, TaskStatus } from "./agent_lifecycle.ts";
 import type { Limits } from "./claude_sources.ts";
 import {
-  A_RATE_W, CELLS, inheritEta, renderBackground, renderCompactions,
+  A_RATE_W, CELLS, etaShown, inheritEta, renderBackground, renderCompactions,
   renderInbox, renderKids, renderKind,
 } from "./cells.ts";
+import type { EtaPhase } from "./cells.ts";
 import type { Piece } from "./grid.ts";
 
 export const A_STATE_W = 2, A_TICK_S = 5.0;
@@ -44,9 +48,8 @@ export const A_LABEL_GAP = 2;
 // Reading the prepared records.
 // ════════════════════════════════════════════════════════════════════════════
 
-/** An ETA as the records carry it: [] for none yet, [epoch, seconds left]
- * off the last report, null for no transcript to report in. */
-export type Eta = readonly number[] | null;
+/** An agent's decoded ETA report, or null for none. */
+export type Eta = EtaReport | null;
 
 /** One prepared task: (task, usage, meta, shares), each as the caller
  * handed it, so a field of the wrong shape reads as the cases pin. */
@@ -228,7 +231,7 @@ export function inheritedEtas(prepared: readonly Prepared[]):
     if (memo.has(tid)) return memo.get(tid)!;
     const [t, u] = rows.get(tid)!;
     const own = !stopped(parseStatus(t.status))
-      ? etaFinish((pyOr(ua(u, "eta"), []) as readonly number[])) : null;
+      ? etaFinish(parseEtaReport(ua(u, "eta"))) : null;
     const ends = [own, ...(kids.get(tid) ?? [])
       .filter((k) => !seen.includes(k))
       .map((k) => finish(k, [...seen, tid]))]
@@ -240,7 +243,7 @@ export function inheritedEtas(prepared: readonly Prepared[]):
   const out = new Map<string, Eta>();
   for (const [tid, [t, u]] of rows) {
     const start = msToS(t.startTime);
-    out.set(tid, inheritEta(ua(u, "eta") as Eta,
+    out.set(tid, inheritEta(parseEtaReport(ua(u, "eta")),
       (kids.get(tid) ?? []).map((k) => finish(k)), start));
   }
   return out;
@@ -262,21 +265,24 @@ export type PanelWidths = {
 /** The row's figures by GRID_CELLS key, each only where it has one. */
 export function agentCells(st: Settings, task: Dict, usage: unknown,
   meta: unknown, shares: unknown, limits: Limits, now: number | null = null,
-  eta: Eta | false = false, waitingOn = false): { [key: string]: Span[] } {
+  inherited: Eta = null, waitingOn = false): { [key: string]: Span[] } {
   const status = parseStatus(task.status);
   const model = pyOr(pyOr(strOr(task.model), ua(usage, "model", "")),
     strOr(pyGet(meta, "model"))) as string;
   const week = pyGet(shares, "week");
   const light = week !== null && (week as number) < MAG_SHARE_AGENT;
   const billed = pyTruthy(ua(usage, "parts", []));
-  const ownEta = ua(usage, "eta") as Eta;
+  const rawEta = ua(usage, "eta");
+  const ownEta = parseEtaReport(rawEta);
   const t = now === null ? Date.now() / 1000 : now;
   const lc = lifecycle(status, usage, waitingOn, t);
   const live = lc.live;
   // A finished row stops at its last billed stamp, else at its last
   // working span; with neither, ⌛ is blank.
   const work = uaList(usage, "work");
-  const end = live ? null : (pyOr(ua(usage, "last_epoch"),
+  const rawLast = ua(usage, "last_epoch");
+  const lastEpoch = typeof rawLast === "number" ? rawLast : null;
+  const end = live ? null : (pyOr(lastEpoch,
     work.length ? firstMax(work.map((w) => w[1])) : null) as number | null);
   const clocked = live || end !== null;
   // Where its transcript starts: its first working span, or the one still
@@ -285,20 +291,13 @@ export function agentCells(st: Settings, task: Dict, usage: unknown,
   const openAt = ua(usage, "open_at");
   if (openAt !== null) firsts.push(openAt as number);
   const first = firsts.length ? firstMin(firsts) : null;
-  const shownEta = eta === false ? ownEta : eta;
-  // Signed off: its own last report is zero and no descendant pushed the
-  // finish past it.
-  const signedOff = pyTruthy(ownEta) && ownEta![1] === 0 &&
-    pyTruthy(shownEta) &&
-    etaFinish(shownEta!)! <= etaFinish(ownEta!)! + 1e-6;
-  // An agent that has ended has its ⛳ read at its end, as its ⌛ is; one
-  // that signed off at zero draws none, and nor does one left at ∞, since
-  // what it waited on no longer holds it.
-  const etaNow = end === null ? now : Math.min(t, end);
-  const endless = pyTruthy(shownEta) && shownEta![1] === Infinity;
-  const etaCell = !live && (signedOff || endless) ? [] : CELLS.eta(st,
-    shownEta, task.startTime, etaNow, stopped(status),
-    ua(usage, "last_epoch") as number | null, signedOff);
+  const etaEnd = stopped(status) && lastEpoch !== null
+    ? (end === null ? lastEpoch : Math.min(end, lastEpoch)) : end;
+  const etaPhase: EtaPhase = rawEta === null && inherited === null
+    ? { kind: "none" }
+    : live ? { kind: "live" } : { kind: "ended", at: etaEnd };
+  const etaCell = CELLS.eta(st,
+    etaShown(ownEta, inherited, task.startTime, t, etaPhase));
   const elapsed = clocked ? agentElapsed(task.startTime, now, end, first)
     : null;
   const cells: [string, SpanLike][] = [

@@ -13,9 +13,9 @@
 // on the terminal profile, so they are worked out from the Settings each
 // time.
 //
-// Nothing here reads the environment.  The clock cells draw `now` in the
-// process's TZ, which the edge sets from the document's `clock.tz`; the
-// eta cell reads the clock only where it is handed no `now`.
+// Nothing here reads the environment or the clock.  The clock cells draw
+// `now` in the process's TZ, which the edge sets from the document's
+// `clock.tz`.
 import {
   E_ACCT, E_CACHE, E_COST, E_COWORK, E_DATE, E_DIFF, E_DIR, E_DIRTY, E_DOWN,
   E_EFF_HIGH, E_EFF_LOW, E_EFF_MAX, E_EFF_MED, E_EFF_XHIGH, E_ETA, E_ETA_INF,
@@ -40,7 +40,7 @@ import {
   asciiDigits, charSlice, firstMax, fixed, intText, stripEnd, toFloat,
 } from "./exact.ts";
 import { etaFinish } from "./claude_records.ts";
-import type { AgentEta, Git, Transcript } from "./claude_records.ts";
+import type { AgentEta, EtaReport, Git, Transcript } from "./claude_records.ts";
 import { hidden } from "./grid.ts";
 import type { Piece } from "./grid.ts";
 
@@ -283,35 +283,81 @@ function clock(st: Settings, secs: number | null): Span[] {
     paint(grade("duration", "F_PRW", fig, st.colourMode), padVal(st, 4, fig))];
 }
 
-/** etaReading's three answers: null where there is no transcript to
- * report in, [] for no live estimate, and otherwise the share done and
- * the seconds left. */
-export type EtaReading = null | readonly [] | readonly [number, number];
+/** A thread's phase for ⛳: none with no transcript to report in, live
+ * while its clock runs on to `now`, idle on the main thread since `at`
+ * (signed-off hidden, ∞ kept), or ended on an agent at `at` (signed-off
+ * and ∞ both hidden). */
+export type EtaPhase =
+  | { readonly kind: "none" }
+  | { readonly kind: "live" }
+  | { readonly kind: "idle"; readonly at: number }
+  | { readonly kind: "ended"; readonly at: number | null };
 
-/** (share done, seconds left) off the latest ETA and the elapsed time;
- * `eta` is (epoch, seconds left), or null for no transcript.  `startMs`
- * is whatever the task record held, read as toFloat reads it: what it
- * cannot read is no start.  A thread that `stopped` (agent_lifecycle.ts)
- * is read at its `end`. */
-export function etaReading(eta: readonly number[] | null | undefined,
-  startMs: unknown, now: number, stopped = false,
-  end: number | null = null): EtaReading {
-  if (eta === null || eta === undefined) return null;
-  if (!eta.length) return [];
-  let t = now;
-  if (end !== null && stopped) {
-    t = Math.min(t, end);
+/** What ⛳ shows of a thread's ETA: none with no transcript, unknown before
+ * any report, counting down (left >= 0, Infinity included), over its finish
+ * (amber +, or red + when signedOff), or hidden once an idle or ended
+ * thread has signed off (or an agent ended at ∞). */
+export type EtaShown =
+  | { readonly kind: "none" }
+  | { readonly kind: "unknown" }
+  | { readonly kind: "counting"; readonly share: number; readonly left: number }
+  | { readonly kind: "over"; readonly by: number; readonly signedOff: boolean }
+  | { readonly kind: "hidden" };
+
+/** The clock `etaShown` and `liveFinishes` read at `now` under `phase`. */
+export function etaClock(now: number, phase: EtaPhase): number {
+  switch (phase.kind) {
+    case "none":
+    case "live":
+      return now;
+    case "idle":
+      return Math.min(now, phase.at);
+    case "ended":
+      return phase.at === null ? now : Math.min(now, phase.at);
   }
+  const unreachable: never = phase;
+  return unreachable;
+}
+
+/** Whether `phase` hides a report whose own sign-off is `signedOff` and
+ * whose seconds left are `left`. */
+function etaHidden(phase: Exclude<EtaPhase, { readonly kind: "none" }>,
+  signedOff: boolean, left: number): boolean {
+  switch (phase.kind) {
+    case "live":
+      return false;
+    case "idle":
+      return signedOff;
+    case "ended":
+      return signedOff || left === Infinity;
+  }
+  const unreachable: never = phase;
+  return unreachable;
+}
+
+/** What ⛳ shows of `own` and `inherited` (null where there is no inherited
+ * report, or the report `inheritEta` came to) from `startMs` (whatever the
+ * task record held, read as toFloat reads it: what it cannot read is no
+ * start) at `now` under `phase`. */
+export function etaShown(own: EtaReport | null, inherited: EtaReport | null,
+  startMs: unknown, now: number, phase: EtaPhase): EtaShown {
+  if (phase.kind === "none") return { kind: "none" };
+  const shown = inherited ?? own;
+  if (shown === null) return { kind: "unknown" };
+  const signedOff = own !== null && own.left === 0 &&
+    etaFinish(shown) <= etaFinish(own) + 1e-6;
+  if (etaHidden(phase, signedOff, shown.left)) return { kind: "hidden" };
+  const t = etaClock(now, phase);
   const ms = toFloat(startMs);
-  let t0 = ms === null ? null : ms / 1000.0;
-  const [at, said] = eta;
-  // A report older than the start is a resumed agent: read from the
-  // report instead.
-  if (t0 !== null) t0 = Math.min(t0, at);
-  const total = said + (t0 !== null ? at - t0 : 0.0);
-  const gone = t - (t0 !== null ? t0 : at);
-  const share = total > 0 ? gone / total : 1.0;
-  return [Math.min(1.0, Math.max(0.0, share)), total - gone];
+  // A report older than the start is a resumed agent: read from the report
+  // instead.
+  const t0 = ms === null ? null : Math.min(ms / 1000.0, shown.at);
+  const total = shown.left + (t0 !== null ? shown.at - t0 : 0.0);
+  const gone = t - (t0 !== null ? t0 : shown.at);
+  const left = total - gone;
+  if (left < 0) return { kind: "over", by: -left, signedOff };
+  const share = total > 0 ? Math.min(1.0, Math.max(0.0, gone / total)) : 1.0;
+  return { kind: "counting", share, left };
 }
 
 // An agent whose file has been silent this long no longer holds the main
@@ -330,21 +376,19 @@ export function liveFinishes(agentEtas: readonly AgentEta[], now: number,
       (f === Infinity && !!turnS && last >= turnS))).map(([f]) => f);
 }
 
-/** `own` ETA, pushed out to the latest of the descendants' `finishes`.
- * An `own` of null, an agent with no transcript, comes back as it went
- * in. */
-export function inheritEta<E extends readonly number[] | null>(own: E,
+/** `own` ETA, pushed out to the latest of the descendants' `finishes`. */
+export function inheritEta(own: EtaReport | null,
   finishes: readonly (number | null)[],
-  startS: number | null): E | readonly number[] {
+  startS: number | null): EtaReport | null {
   const ends = finishes.filter((f): f is number => f !== null);
-  const mine = own && own.length ? etaFinish(own) : null;
+  const mine = own !== null ? etaFinish(own) : null;
   if (mine !== null) ends.push(mine);
   if (!ends.length || (mine !== null && ends.length === 1)) return own;
   const top = firstMax(ends);
   // An ∞ finish is no epoch to count from: the latest finite one is.
-  const at = startS ? startS : own && own.length ? own[0]
+  const at = startS ? startS : own !== null ? own.at
     : firstMax([0, ...ends.filter(Number.isFinite)]);
-  return [at, top - at];
+  return { at, left: top - at };
 }
 
 /** ⛳'s figure for `left` seconds left: E_ETA_INF for an ∞ report, which
@@ -353,26 +397,26 @@ export function etaLeftFig(st: Settings, left: number, digits = 3): string {
   return left === Infinity ? E_ETA_INF : durFmt(st, left, digits);
 }
 
-/** eta, ⛳: the time left on `reported`, an (epoch, seconds left) report,
- * [] for none yet or null for no transcript, at `now` (the clock where it
- * is null); see etaReading for `startMs`, when the work began, `stopped`
- * and `end`.  Late, an amber "+", or a red one when `signedOff`; blank
- * with no live estimate; ∞ for an ∞ report. */
-function eta(st: Settings, reported: readonly number[] | null,
-  startMs: unknown, now: number | null, stopped = false,
-  end: number | null = null, signedOff = false): Span[] {
-  const got = etaReading(reported, startMs,
-    now === null ? Date.now() / 1000 : now, stopped, end);
-  if (got === null || !got.length) return [];
-  const left = got[1];
-  if (left < 0) {
-    return [span(E_ETA), span(padVal(st, A_ETA_FIG_W,
-      "+" + durFmt(st, -left)), signedOff ? "F_OVER" : "F_AMB")];
+/** eta, ⛳: `shown` drawn as a countdown, ∞, or an amber or red "+"
+ * overrun; blank where `shown` is none, unknown or hidden. */
+function eta(st: Settings, shown: EtaShown): Span[] {
+  switch (shown.kind) {
+    case "none":
+    case "unknown":
+    case "hidden":
+      return [];
+    case "over":
+      return [span(E_ETA), span(padVal(st, A_ETA_FIG_W,
+        "+" + durFmt(st, shown.by)), shown.signedOff ? "F_OVER" : "F_AMB")];
+    case "counting": {
+      const fig = etaLeftFig(st, shown.left);
+      return [span(E_ETA),
+        paint(grade("duration", "F_ETA", fig, st.colourMode),
+          padVal(st, A_ETA_FIG_W, fig))];
+    }
   }
-  const fig = etaLeftFig(st, left);
-  return [span(E_ETA),
-    paint(grade("duration", "F_ETA", fig, st.colourMode),
-      padVal(st, A_ETA_FIG_W, fig))];
+  const unreachable: never = shown;
+  return unreachable;
 }
 
 /** `parts` shared out as whole dots that always sum to `dots`: largest

@@ -1306,10 +1306,35 @@ export function etaReport(records: readonly unknown[]): number[] {
   return last;
 }
 
+/** One ETA report: when it was written, in epoch seconds, and the seconds
+ * it said were left (Infinity for an ∞ report, 0 for a sign-off). */
+export type EtaReport = { readonly at: number; readonly left: number };
+
+/** An EtaReport off `[epoch, seconds left]`, or null for none. */
+export function parseEtaReport(eta: unknown): EtaReport | null {
+  if (!Array.isArray(eta) || eta.length < 2) return null;
+  const at = Number(eta[0]), left = Number(eta[1]);
+  return Number.isNaN(at) || Number.isNaN(left) ? null : { at, left };
+}
+
+function isEtaArray(
+  eta: EtaReport | readonly number[],
+): eta is readonly number[] {
+  return Array.isArray(eta);
+}
+
 /** When an ETA says its run ends: the report's epoch plus the time it said
  * was left.  null only for no report.  A report of zero is the skill's
  * sign-off, and says the run ends at the report. */
-export function etaFinish(eta: readonly number[]): number | null {
+export function etaFinish(eta: EtaReport): number;
+export function etaFinish(
+  eta: EtaReport | readonly number[] | null,
+): number | null;
+export function etaFinish(
+  eta: EtaReport | readonly number[] | null,
+): number | null {
+  if (eta === null) return null;
+  if (!isEtaArray(eta)) return eta.at + eta.left;
   if (eta.length === 0) return null;
   return eta[0] + eta[1];
 }

@@ -24,7 +24,7 @@ import { span } from "./spans.ts";
 import type { Span } from "./spans.ts";
 import {
   P_CR, P_OUT, W_CACHE_READ, W_CACHE_WRITE, _usd, commandName, opensTurn,
-  summaryTokens,
+  parseEtaReport, summaryTokens,
 } from "./claude_records.ts";
 import type { AgentRec, Limits, Turn } from "./claude_records.ts";
 import { turnShares } from "./claude_calib.ts";
@@ -35,7 +35,7 @@ import {
   decodeLimits, decodeTranscript, decodeTurn, readAccounting,
 } from "./figures.ts";
 import {
-  CELLS, cacheRate, hms, sessionLabel, turnLabel, turnLine, ymd,
+  CELLS, cacheRate, etaShown, hms, sessionLabel, turnLabel, turnLine, ymd,
 } from "./cells.ts";
 import { draw, hidden } from "./grid.ts";
 import type { Row } from "./grid.ts";
@@ -240,8 +240,8 @@ function turnRow(st: Settings, t: Turn, acc: Accounting, win: number,
     clock: CELLS.clock(st, t.dur_s),
     // A turn signed off at zero ended on time: its overrun is only the
     // seconds between the sign-off and the turn's last record, so no ⛳.
-    eta: t.eta.length > 0 && t.eta[1] === 0 ? []
-      : CELLS.eta(st, t.eta, null, now),
+    eta: CELLS.eta(st, etaShown(parseEtaReport(t.eta), null, null, now,
+      { kind: "idle", at: now })),
     split: accountingSplit(st, acc),
     ...shareCells(st, acc, sessPct, weekPct),
     diff: CELLS.diff(st, acc.lines_added, acc.lines_removed),
