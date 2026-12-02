@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fm from "../src/formatting.ts";
 import * as ar from "../src/agent_row.ts";
+import type { Eta } from "../src/agent_row.ts";
 import {
   foldAgentBytes, newAgentFold, NO_LIMITS,
 } from "../src/claude_records.ts";
@@ -72,16 +73,17 @@ test("an ended agent reads its ⛳ at its end: none for a sign-off at zero, " +
   "and an overrun frozen there, not growing, for one that did not", () => {
   const st = fm.settings({}, true, false, 5);
   const NOW = 1786847000;
-  const fin = (own: number[], shown: number[] | false, at: number,
+  const fin = (own: number[], shown: Eta, at: number,
     status = "completed"): string => (ar.agentCells(st,
     { id: "f", status, startTime: (NOW - 600) * 1000 },
     { eta: own, last_epoch: NOW - 200 }, {}, {}, NO_LIMITS, at,
-    shown as never).eta ?? []).map((s) => s.text).join("");
-  assert.equal(fin([NOW - 300, 0], false, NOW), "");
-  const late = fin([NOW - 400, 0], [NOW - 600, 280], NOW);
+    shown).eta ?? []).map((s) => s.text).join("");
+  assert.equal(fin([NOW - 300, 0], null, NOW), "");
+  const late = fin([NOW - 400, 0], { at: NOW - 600, left: 280 }, NOW);
   assert.match(late, /^⛳ +\+2m$/u);
-  assert.equal(fin([NOW - 400, 0], [NOW - 600, 280], NOW + 600), late);
-  assert.match(fin([NOW - 500, 120], false, NOW + 600, "killed"),
+  assert.equal(fin([NOW - 400, 0], { at: NOW - 600, left: 280 }, NOW + 600),
+    late);
+  assert.match(fin([NOW - 500, 120], null, NOW + 600, "killed"),
     /^⛳ +\+3m$/u);
 });
 
@@ -156,18 +158,19 @@ test("an ended agent draws no ∞: killed, failed, or completed with " +
   "nothing left to wait on", () => {
   const st = fm.settings({}, true, false, 5);
   const NOW = 1786847000;
-  const cell = (status: string, own: number[], shown: number[] | false):
+  const cell = (status: string, own: number[], shown: Eta):
     string => (ar.agentCells(st,
     { id: "e", status, startTime: (NOW - 900) * 1000 },
     { eta: own, last_epoch: NOW - 600 }, {}, {}, NO_LIMITS, NOW,
-    shown as never).eta ?? []).map((s) => s.text).join("");
+    shown).eta ?? []).map((s) => s.text).join("");
   for (const status of ["killed", "failed"]) {
-    assert.equal(cell(status, [NOW - 600, Infinity], false), "", status);
+    assert.equal(cell(status, [NOW - 600, Infinity], null), "", status);
   }
   // Signed off itself, with a stale ∞ from below and no agent it waits on.
-  assert.equal(cell("completed", [NOW - 600, 0], [NOW - 900, Infinity]), "");
+  assert.equal(cell("completed", [NOW - 600, 0],
+    { at: NOW - 900, left: Infinity }), "");
   // A finite overrun on an ended row still stays, frozen.
-  assert.match(cell("killed", [NOW - 840, 60], false), /^⛳ +\+3m$/u);
+  assert.match(cell("killed", [NOW - 840, 60], null), /^⛳ +\+3m$/u);
 });
 
 test("a parent reads ∞ while an agent it waits on does", () => {
@@ -181,12 +184,12 @@ test("a parent reads ∞ while an agent it waits on does", () => {
     [task("d"), { eta: [NOW - 30, Infinity] }, { parentAgentId: "q" }, {}],
   ]);
   for (const id of ["p", "q"]) {
-    const [at, left] = etas.get(id)!;
-    assert.ok(Number.isFinite(at), id);
-    assert.equal(left, Infinity, id);
+    const r = etas.get(id)!;
+    assert.ok(Number.isFinite(r.at), id);
+    assert.equal(r.left, Infinity, id);
   }
   // With no start and no report of its own, still an epoch to count from.
-  const [at, left] = inheritEta([], [Infinity], null);
-  assert.ok(Number.isFinite(at));
-  assert.equal(left, Infinity);
+  const r = inheritEta(null, [Infinity], null)!;
+  assert.ok(Number.isFinite(r.at));
+  assert.equal(r.left, Infinity);
 });

@@ -61,7 +61,6 @@ import type { Limits } from "./claude_sources.ts";
 import {
   A_STATE_W, agentCells, agentLabel, inheritedEtas, runningParents,
 } from "./agent_row.ts";
-import type { Eta } from "./agent_row.ts";
 import { lifecycle, parseStatus } from "./agent_lifecycle.ts";
 import type { Lifecycle } from "./agent_lifecycle.ts";
 import {
@@ -683,7 +682,7 @@ function agentNodes(st: Settings, a: TreeAgents, folds: Folds): Node[] {
   const agentRow = (id: string): Row => {
     const t = byId.get(id)!;
     const waitingOn = busy.has(id);
-    const eta: Eta | false = etas.has(id) ? etas.get(id)! : false;
+    const eta = etas.get(id) ?? null;
     // 👶🏻 on a folded row: every agent hidden under it.  💻 📡 count its
     // own shells and Monitors wherever their rows are not drawn under it.
     const folded = shut(id);
@@ -779,7 +778,7 @@ function stampedNodes(st: Settings, a: TreeAgents): Node[] {
   const row = (id: string): Row => {
     const t = byId.get(id)!;
     const waitingOn = busy.has(id);
-    const eta: Eta | false = etas.has(id) ? etas.get(id)! : false;
+    const eta = etas.get(id) ?? null;
     const label = agentLabel(st, t.task, t.usage, t.meta, waitingOn, 0, 0,
       null, true, a.now).map((p) => p.path === "name.kind"
       ? { ...p, spans: p.spans.map((s) => ({ ...s,

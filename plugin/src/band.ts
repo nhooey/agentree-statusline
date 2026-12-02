@@ -24,7 +24,7 @@ import type { Span } from "./spans.ts";
 import { isDict } from "./py.ts";
 import { charLen, charSlice, stripEnd, toFloat } from "./exact.ts";
 import {
-  W_CACHE_READ, W_CACHE_WRITE, etaFinish, tsEpoch,
+  W_CACHE_READ, W_CACHE_WRITE, parseEtaReport, tsEpoch,
 } from "./claude_records.ts";
 import type {
   BgTask, Git, Payload, Transcript, Turn,
@@ -34,11 +34,11 @@ import {
   decodeGit, decodeLimits, decodePayload, decodeTranscript, decodeTurn,
 } from "./figures.ts";
 import {
-  CELLS, SIDE_MARKS, accountLabel, cacheRate, hms, inheritEta, liveFinishes,
-  mainDoing, mainLabel, projectName, sessionLabel, sessionThemeKey,
-  turnLabel, untilReset, workspacePieces, ymd,
+  CELLS, SIDE_MARKS, accountLabel, cacheRate, etaClock, etaShown, hms,
+  inheritEta, liveFinishes, mainDoing, mainLabel, projectName, sessionLabel,
+  sessionThemeKey, turnLabel, untilReset, workspacePieces, ymd,
 } from "./cells.ts";
-import type { PlanKey, PlanWindow, Workspace } from "./cells.ts";
+import type { EtaPhase, PlanKey, PlanWindow, Workspace } from "./cells.ts";
 import type { Limits } from "./claude_sources.ts";
 import { FABLE_WINDOW, WEEKLY_WINDOWS } from "./sources.ts";
 import type { WeeklyKey } from "./sources.ts";
@@ -239,39 +239,32 @@ function spendCell(st: Settings, fig: Dict,
   }
 }
 
+/** The main thread's EtaPhase: none with no transcript, idle once
+ * `idle_at` is set, else live. */
+function mainEtaPhase(tr: Transcript): EtaPhase {
+  return !tr.start_s ? { kind: "none" }
+    : tr.idle_at ? { kind: "idle", at: tr.idle_at }
+    : { kind: "live" };
+}
+
 /** The main thread's ⛳: its own last report,
  * pushed out by a live agent's (inheritEta), counted from the turn's
  * prompt; nothing with no transcript. */
 function threadEta(st: Settings, tr: Transcript, now: number): Span[] {
-  if (!tr.start_s) return [];
-  now = etaNow(tr, now);
-  const shown = inheritEta(tr.eta,
-    liveFinishes(tr.agent_etas, now, tr.turn_s), tr.turn_s);
-  // Signed off: its own report is zero and no live agent pushed the
-  // finish past it.
-  const signedOff = tr.eta.length > 0 && tr.eta[1] === 0 &&
-    shown.length > 0 && etaFinish(shown)! <= etaFinish(tr.eta)! + 1e-6;
-  if (signedOff && tr.idle_at) return [];
-  return CELLS.eta(st, shown, tr.turn_s ? tr.turn_s * 1000 : null, now,
-    false, null, signedOff);
+  const phase = mainEtaPhase(tr);
+  const own = parseEtaReport(tr.eta);
+  const inherited = phase.kind === "none" ? null : inheritEta(own,
+    liveFinishes(tr.agent_etas, etaClock(now, phase), tr.turn_s), tr.turn_s);
+  return CELLS.eta(st, etaShown(own, inherited,
+    tr.turn_s ? tr.turn_s * 1000 : null, now, phase));
 }
 
 /** 🎤's ⛳: the turn's own last report alone, and nothing before the turn
  * has one; 🤖's (threadEta) is what live agents push out. */
 function turnEta(st: Settings, tr: Transcript, now: number): Span[] {
-  if (!tr.start_s || !tr.eta.length) return [];
-  if (tr.eta[1] === 0 && tr.idle_at) return [];
-  return CELLS.eta(st, tr.eta, tr.turn_s ? tr.turn_s * 1000 : null,
-    etaNow(tr, now), false, null, tr.eta[1] === 0);
-}
-
-/** The time a ⛳ is counted to: `now` while the thread answers, and the
- * end of its last answer once it is idle, so a turn's ⛳ stops with the
- * turn rather than counting on between turns.  A ⛳
- * signed off at zero is not drawn once idle: its overrun is only the
- * seconds between the sign-off and the turn's last record. */
-function etaNow(tr: Transcript, now: number): number {
-  return tr.idle_at ? Math.min(now, tr.idle_at) : now;
+  const own = parseEtaReport(tr.eta);
+  return CELLS.eta(st, etaShown(own, null,
+    tr.turn_s ? tr.turn_s * 1000 : null, now, mainEtaPhase(tr)));
 }
 
 /** The working directory under `home` as "~". */
@@ -431,7 +424,7 @@ function turnRow(st: Settings, fig: Dict, tr: Transcript, now: number,
 
 /** 🎤's ⌛.  While the turn runs, from its first record to `now`, so it
  * counts on through a tool call, which writes no record until it ends,
- * and to the end of its answer once the thread is idle (etaNow), so the
+ * and to the end of its answer once the thread is idle (etaClock), so the
  * second 🎤 is held after the receipt reads as the receipt does; never
  * less than `dur_s`, should the clocks disagree.  Between turns, `dur_s`,
  * the span of the turn's own records, as the receipt bills it. */
@@ -439,8 +432,9 @@ function turnClock(t: Turn, tr: Transcript, now: number, phase: Phase):
   number {
   if (phase !== "running") return t.dur_s;
   const start = tsEpoch(t.ts) ?? (tr.turn_s || null);
-  return start === null ? t.dur_s
-    : Math.max(t.dur_s, etaNow(tr, now) - start);
+  const clock = etaClock(now,
+    tr.idle_at ? { kind: "idle", at: tr.idle_at } : { kind: "live" });
+  return start === null ? t.dur_s : Math.max(t.dur_s, clock - start);
 }
 
 /** 🔧 and how long the main thread's tool has run, in 🛫's column, padded

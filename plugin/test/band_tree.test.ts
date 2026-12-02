@@ -23,7 +23,6 @@ import {
 } from "../src/subagent_tasks.ts";
 import { inboxCounts } from "../src/claude_records_node.ts";
 import type { TreeTask } from "../src/subagent_tasks.ts";
-import type { Eta } from "../src/agent_row.ts";
 import {
   bgName, bgPath, bgText, drawnAgents, foldShut, foldsKey, foldsStale, heldFolds,
   keptFolds,
@@ -922,10 +921,10 @@ test("🎮's 📦 🌿 🔀 link to the repository, its branch and its pull " +
 /** A task of the tree with id `id` and status `status`, its last record
  * `ago` seconds before NOW, started by `parent` ("" for 🧵), with the
  * background tasks `background` its transcript has not heard the end of
- * and the ETA `eta` as the records carry it (Eta): [epoch, seconds left]
+ * and the ETA `eta` as the records carry it: [epoch, seconds left]
  * off its last report, [] for none yet, null for no transcript. */
 function pruneTask(id: string, status: string, ago: number, parent = "",
-  background: unknown[] = [], eta: Eta = null): TreeTask {
+  background: unknown[] = [], eta: readonly number[] | null = null): TreeTask {
   return { task: { id, status, startTime: (NOW - 3600) * 1000 },
     usage: { last_seen: NOW - ago, last_epoch: NOW - ago, eta,
       background },
