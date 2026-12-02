@@ -132,7 +132,7 @@ test("the records keep their literal values", () => {
   assert.equal(OPTIONS["usage-source"].type, "string");
   assert.deepEqual(OPTIONS.rows.rows,
     ["turn", "agent", "session", "tag", "account", "subagents",
-      "agent-run"]);
+      "agent-run", "compact"]);
   assert.equal(OPTIONS["account-period"]["doc-table"], "settings");
 });
 

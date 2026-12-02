@@ -48,6 +48,9 @@ declare module 'claude-code' {
       /** Bumped when a subagent's runs are filed or their receipts added,
        * so the task notifications, and nothing else, draw again. */
       agentRuns: number;
+      /** Bumped when a typed /compact's receipt is filed, so the /compact
+       * rows, and nothing else, draw again. */
+      compacts: number;
       /** Seconds since the epoch the band and the footer draw their clocks
        * at, moved each second between reads; 0 before the first. */
       now: number;

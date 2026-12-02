@@ -1693,10 +1693,16 @@ function tagBody(text: string, name: string): string | null {
   return end >= 0 ? text.slice(at, end) : null;
 }
 
+/** A slash command record's <command-name>, "/compact" for a typed
+ * /compact, its blanks trimmed; "" with none. */
+export function commandName(text: string): string {
+  return stripSpace(tagBody(text, "command-name") ?? "");
+}
+
 /** A slash command's record as it was typed: its <command-name>, else "/"
  * and its <command-message>, and its <command-args> after a space. */
 export function commandLabel(text: string): string {
-  let name = stripSpace(tagBody(text, "command-name") ?? "");
+  let name = commandName(text);
   if (!name) name = "/" + stripSpace(tagBody(text, "command-message") ?? "");
   const args = stripSpace(tagBody(text, "command-args") ?? "");
   return args ? name + " " + args : name;
@@ -2523,7 +2529,7 @@ function foldOwnParts(f: TranscriptFold, r: Rec, kept: boolean,
     const c = pyDig(r, "message", "content");
     if (typeof c === "string") {
       (f.parts[f.compacting][1] as [number, number])[1] =
-        Math.trunc(charLen(c) / SUMMARY_CPT) * P_OUT;
+        summaryTokens(c) * P_OUT;
     }
   }
   if (!kept) return;
@@ -2747,6 +2753,12 @@ export function transcriptFinish(f: TranscriptFold,
 // against postTokens of 6,597 and 8,737, which is the summary plus the
 // handful of preserved messages.
 export const SUMMARY_CPT = 4.0;
+
+/** The tokens a compaction's summary `text` is estimated to hold, at
+ * SUMMARY_CPT characters a token: what the summariser wrote. */
+export function summaryTokens(text: string): number {
+  return Math.trunc(charLen(text) / SUMMARY_CPT);
+}
 
 /** The mutable turn readTurns builds up, before it is frozen. */
 export interface TurnBuild {
@@ -3047,7 +3059,7 @@ export function foldTurns(f: TurnsFold, r: Rec): void {
     // estimate on either row.
     const c = pyDig(r, "message", "content");
     if (typeof c === "string") {
-      cur.out = Math.trunc(charLen(c) / SUMMARY_CPT);
+      cur.out = summaryTokens(c);
       cur.usd[1] = cur.out * P_OUT;
     }
   } else if (pyGet(r, "type") === "assistant" &&
