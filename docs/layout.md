@@ -1,6 +1,6 @@
 # Layout and rendering
 
-The reference for everything the program draws: the rows above the prompt and under Claude Code's footer line, the receipt each turn leaves in the transcript, the subagent rows and the row a message from another agent is folded into.
+The reference for everything the program draws: the rows above the prompt and under Claude Code's footer line, the receipt each turn, each subagent's run and each typed `/compact` leaves in the transcript, the subagent rows and the row a message from another agent is folded into.
 Each section opens with a real render, then says what every cell is.
 The [legend](../README.md#legend) in the README names every glyph.
 
@@ -26,6 +26,8 @@ Colour and brightness carry meaning of their own — see [Colour and brightness]
   - [Hiding](#hiding)
 - [The receipt](#the-receipt)
   - [The turn tags](#the-turn-tags)
+  - [A subagent's run](#a-subagents-run)
+  - [A typed `/compact`](#a-typed-compact)
 - [The subagent rows](#the-subagent-rows)
   - [Subagent cells](#subagent-cells)
   - [State](#state)
@@ -435,7 +437,7 @@ Hiding 🔋 (`*.plan.five_hour`), 🧠's share of the window (`*.context.share`)
 ## The receipt
 
 As a turn ends, the plugin stamps its receipt as the turn's closing line, in place of Claude Code's `✻ <word> for <duration>`: the rows whose `transcript` is set in `rows`, as they stood when it ended, frozen and dim, in their colours, then the turn's tag.
-Every receipt has one shape: its rows as the band's tree draws them, each with its tree label (see [Labels](#labels)), 🎤's being `🎤 🏁 turn` and the first words of the prompt the turn answered.
+Every turn's receipt has one shape: its rows as the band's tree draws them, each with its tree label (see [Labels](#labels)), 🎤's being `🎤 🏁 turn` and the first words of the prompt the turn answered.
 As the plugin ships that is 🎤 alone, since 🧵 and 🎮 stay live on screen.
 At 160 columns, from a cost document (`usage-dev figures tests/fixtures/figures/cost/10-turn-id.json --cols 160 --part receipt --inset 2 --right-edge 5 --plain`):
 
@@ -444,6 +446,8 @@ At 160 columns, from a cost document (`usage-dev figures tests/fixtures/figures/
 
 🔺🔖 8f37748e #12  💳 🔋  41٪  🪫  63٪  📅 2026-08-16  🕐 02:23:20
 ```
+
+A subagent's run and a typed `/compact` each get a receipt of their own, one row under the transcript's row of each ([A subagent's run](#a-subagents-run), [A typed `/compact`](#a-typed-compact)).
 
 With `rows: {agent: {transcript: true}, session: {transcript: true}}` it stamps 🧵 and 🎮 too, as the tree above the prompt stacks them: 🎮 the root, 🧵 under it and 🎤 under 🧵, 🧵 from a status document (the same with `--rows` set so and `--status tests/fixtures/figures/status/18-agents.json`):
 
@@ -533,6 +537,80 @@ The start line again, with `--hide '*.plan.five_hour'` added:
 ```
 
 `--hide name.tag` hides both lines, with the blank rows around the receipt's.
+
+### A subagent's run
+
+Each run a subagent finishes gets a receipt of its own: one dim row on the receipt's grid, drawn under Claude Code's task notification of that run, while `rows.agent-run.transcript` is `true`, as it ships ([What a file holds](options.md#what-a-file-holds)).
+The run of `tests/fixtures/transcripts/subagent/01-mixed/subagents/agent-d1.jsonl`, its whole file one run of 754 seconds, with the plan reading and calibration that `drawAgentRun` in `plugin/tools/gen-row-cases.ts` gives the `agent_run` row cases, drawn with `agentRunRow` and `agentRunLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the row cases draw these figures at other widths, with no inset):
+
+```
+  🔍 🏁 Explore                            💰 0.1                 🧩 ▴ 14k ▾800   🎯93٪  ⌛ 13m         🤖⠦⠀ 🔧⠆⠀ 🚦⠦⠀  🔋  .36٪  🪫  .036٪
+```
+
+- **The label** is the agent's as the receipt's tree draws an agent that ended: the kind glyph its `.meta.json` type gives, 🏁, and its name, the sidecar's description, else its type, else its id.
+- **The cells** are 🎤's, from the run's own records, each priced at its own model as the panel prices them: 💰 the dollars, 🧩 ▴ the weighted input and ▾ the output, 🎯 the share of the input read from the cache, ⌛ how long the run took (`turn.complete`'s `durationMs`), 🤖 🔧 🚦 the model's and the tools' time and the rest of the run, 🔋 🪫 the run's shares of the plan windows, and 💾 the lines its tool results wrote.
+  It draws no 🧠 and no ⛳, which 🎤's receipt draws.
+- **The records** are the ones in the agent's own file, `agent-<id>.jsonl`, stamped while the run ran, to the millisecond: from `durationMs` before its end, less 5 seconds (`agentRunLeadMs`), but not before the agent's run filed before it ended, to its end and half a second more (`agentRunLagMs`).
+  So an agent continued with SendMessage, which appends its next run to the same file, bills each run apart.
+
+The turn's receipt draws the agent too, as the band's tree last drew it; the run's row bills that run alone.
+
+The run is filed when `turn.complete` names its `agentId`, which Claude Code raises about a second before the notification draws: at once with no lines, once per run, under the session and the `agentId`, by the run's `turnId`, with when it ended and how long it ran.
+Its lines are filed once the run's records' input tokens add up to what `turn.complete`'s `usage` counts, read every half second for up to 30 seconds (`receiptWaitMs`), and then as they stand.
+A run with no `usage` gets no lines, and an agent with no file is given up after 3 reads (`agentFileReads`).
+The row is laid out at the width the plugin's rows last drew at, `hint-inset` columns in and `right-edge` short of the edge, as the turn's receipt is, under the hide paths as they stand when it is filed.
+A run filed before the band has drawn and given its width is laid out at 80 columns.
+
+A notification draws the run it reports on.
+Its `task.durationMs` counts from when its task began, the agent's spawn or the SendMessage that woke it last; an agent woken by its own background work goes on with the task it began.
+So a run fits the notification where it, or a run filed before it, began `task.durationMs` before that run ended, within half a second (`agentRunMatchMs`); of the runs that fit, the nearest is drawn.
+The notification draws nothing:
+
+- while the run is filed with no lines yet, or for a run that never gets any;
+- where no run fits, or a second fits within a tenth of a second as near (`agentRunApartMs`);
+- where it has no `task.durationMs`;
+- where its `task.type` names a kind other than `local_agent`; a subagent's and a shell's leave it out, and a shell's id has no runs filed;
+- with `rows.agent-run.transcript` `false`, the runs filed before too, and with `--hide agent` when the run was filed.
+
+A run that ends with `rows.agent-run.transcript` `false` is never filed, so turning it on gives that run no row of its own.
+Its notification can still draw another run's receipt: where one run alone fits it, within half a second, that run is drawn, so only a second run fitting as near keeps a run never filed from drawing another's.
+The plugin's log says once, for each outcome of each agent's notification, which run it is, that it fits none of the runs filed, or that the notification has no duration: `agent receipt: … notification of …ms is run …`.
+An agent with no run filed, a shell's most often, is not logged.
+
+### A typed `/compact`
+
+A `/compact` you type gets a receipt of its own: one dim row on the receipt's grid, at the turn scope, drawn under the `/compact` row of the transcript, while `rows.compact.transcript` is `true`, as it ships ([What a file holds](options.md#what-a-file-holds)).
+A compaction that read 366k tokens, wrote a summary of about 4k and took 12 seconds, the figures the row's test in `plugin/test/receipt_compact.test.ts` gives, drawn with `compactRow` and `rowLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the test draws them at 150 columns, unpadded):
+
+```
+  🤏 🏁 /compact (manual)                  💰~0.3                 🧩 ▴ 37k ▾  4k         ⌛ 12s
+```
+
+- **The label** is 🤏, 🏁 and the compaction's own label, the fold's compaction turn's text, `/compact (manual)`.
+- **The cells** are what the stamped receipt's 🎮 counts for the compaction, from its boundary's `compactMetadata` and its last summary: 💰 the tokens it read (`preTokens`) at the cache-read rate and the summary's tokens, estimated from its length, at the output rate; 🧩 ▴ `preTokens` weighted as a cache read and ▾ the summary's tokens; and ⌛ the boundary's `durationMs`, blank where it gives none.
+  💰 is marked `~`, an estimate, as 🧵 marks its 💰 once it holds a compaction, since a compaction writes no usage record.
+
+The row the receipt is drawn under is Claude Code's `UserMessage` of the `/compact`, its text `/compact` with or without what it was told to keep.
+It carries no time and no duration, so the plugin matches it by its `requestId`, which it takes as the `uuid` of the `/compact`'s own record, `<command-name>/compact`, that Claude Code writes just after the boundary, its summary and a caveat.
+The receipt is filed under the session and the boundary's timestamp, and a second key, under the session and the record's `uuid`, leads to it.
+A `/compact` row that leads to no receipt draws nothing: a `/compact` still running, or one never filed.
+
+The receipt is filed on a refresh, since a `/compact` raises no `turn.complete` of its own and its boundary lands some seconds after its row draws: for each `/compact (manual)` turn the fold shows with no receipt filed (`fileCompacts` in `plugin/hooks/register.tsx`).
+The refresh reads the transcript's last 4 MiB for the boundary and the `/compact` record after it (`compactCommand`), files the key that leads from the record's `uuid` and then the receipt, and only then marks the `/compact` done.
+A filing cut short between the two is filed whole on the next refresh of the same load.
+
+- **Heard, or never filed.** Only a `/compact` the plugin heard is filed, one whose boundary a refresh finds after the load's first whole read of the session's transcript, while `rows.compact.transcript` is `true`.
+  One already in the transcript at that read, or whose boundary lands with the option `false`, is marked done and never filed, so turning the option on draws none for it.
+  A refresh whose transcript is not its session id's, as across a `/resume`, files nothing.
+- **The width.** None is laid out before the band has drawn and given its width; it waits for the refresh after.
+  The row is laid out at that width, `hint-inset` columns in, as the turn's receipt is, under the hide paths as they stand when it is filed, so `--hide turn` leaves it out, as it leaves out 🎤.
+- **Waiting.** A boundary whose record is not written yet is logged once and left for the next refresh, for up to 30 seconds (`receiptWaitMs`) from its stamp, then logged and given up.
+  A boundary with an answer, a prompt or another boundary before any `/compact` record, or one past the last 4 MiB, is logged and given up.
+- **A failed write.** A write that fails is logged once and tried again each refresh for up to 30 seconds from its first failure, then logged and given up.
+
+`rows.compact.transcript` `false` draws none, those filed before too.
+An automatic compaction gets no row of its own: it has no `/compact` row, and it is billed in the receipt of the turn it landed in.
+The plugin's log says once, for each outcome of each `/compact` row, its `requestId` and the `/compact` it leads to, or none: `compact receipt: row … is the record of the /compact at …`.
 
 ## The subagent rows
 

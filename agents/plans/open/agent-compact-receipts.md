@@ -7,7 +7,7 @@ kind: end-state
 # Receipts for a subagent's run and a typed /compact
 
 Approved to build.
-Its steps are `AR1` … `AR5` in [The build order](#the-build-order): `AR1` to `AR4` are done, and `AR5` is open.
+Its steps are `AR1` … `AR5` in [The build order](#the-build-order): `AR1` to `AR4` are done, and so is `AR5`'s docs part; `AR5`'s live acceptance check is open.
 
 ## Why
 
@@ -31,10 +31,10 @@ An automatic compaction stays as it is, billed in the receipt of the turn it lan
 
 ## Where each is drawn
 
-| What finished      | Drawn under                                                                     | Keyed by                                                        |
-| ------------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| A subagent         | its notification's `UserMessage`: `origin` `task-notification`, `task.id`       | the `agentId`                                                   |
-| A typed `/compact` | its `UserMessage`: `origin` `unclassified`, text `/compact`, by its `requestId` | the boundary's timestamp, reached from its own record's `uuid`  |
+| What finished      | Drawn under                                                                                                   | Keyed by                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| A subagent         | its notification's `UserMessage`: `origin` `task-notification`, `task.id`                                     | the `agentId`                                                  |
+| A typed `/compact` | its `UserMessage`: `origin` `unclassified`, text `/compact` with or without what it keeps, by its `requestId` | the boundary's timestamp, reached from its own record's `uuid` |
 
 A `/compact`'s row carries no time and no duration, so it is matched by its `requestId`, the message id it is drawn as, which is the `uuid` of the `/compact`'s own record, `<command-name>/compact`.
 Claude Code writes that record just after the boundary, its summary and a caveat, stamped when the `/compact` was typed.
@@ -49,7 +49,8 @@ A `/compact` draws no `CommandOutput`.
 An agent continued with SendMessage, or woken by its own background work, finishes again under the same `agentId`; each run is filed under the `agentId` by its `turnId`, with when it ended and how long it ran, and drawn under the notification of that run.
 A notification's `task.durationMs` counts from when its task began: the spawn, or the SendMessage that woke the agent last, since a wake by the agent's own background work goes on with the same task.
 So run i is the notification's where some run j, i itself or one before it, began `task.durationMs` before run i ended, within `agentRunMatchMs`; of the runs that fit, the nearest, unless another fits within `agentRunApartMs` as near.
-A notification no run fits, two fit as well, or with no duration draws nothing, so a run never filed (the option off, or before the plugin heard it) draws no other run's receipt.
+A notification no run fits, two fit as well, or with no duration draws nothing.
+A run never filed (the option off, or before the plugin heard it) can still draw another run's receipt: where one filed run alone lines up with its notification within `agentRunMatchMs`, that run is drawn.
 A notification whose `task.type` names a kind other than `local_agent` draws nothing; a subagent's and a shell's leave it out, and a shell's id has no runs.
 
 A run bills the records of the agent's file stamped while it ran, to the millisecond: from `durationMs` before its `turn.complete` less `agentRunLeadMs`, but not before the run filed before it ended, to that end and `agentRunLagMs` more.
@@ -84,7 +85,8 @@ A run the plugin never heard is no bound: the next run's lead reaches back past 
 3. **`AR3`, a subagent's receipt.** Done: filed on `turn.complete` with `agentId` (`fileAgentRun` in `register.tsx`); drawn under the notification; `rows.agent-run`; harness tests for an agent's notification, an agent continued with SendMessage, one woken by its own background work, a run not filed yet or never, and a continuation written before its run is read.
    Agent files are read one reading at a time (`agentReadings`), so a receipt's polls and a refresh never fold the same bytes twice, unless one runs past `readLimitMs`.
 4. **`AR4`, the `/compact` receipt.** Done: filed on a refresh (`fileCompacts` in `register.tsx`); drawn under the `/compact` row its `requestId` leads from; `rows.compact`; harness tests for a typed `/compact` whose record lands after its boundary, two `/compact`s each under its own row, a record not written within `receiptWaitMs`, one logged as waiting once over several refreshes, a receipt write that fails and is filed whole on the next refresh, one that keeps failing and is given up after `receiptWaitMs`, the option off and then on, a `/compact` already in the transcript at load, one filed only once the band has drawn, and an automatic compaction billed in its turn's receipt with none of its own.
-5. **`AR5`, docs and the acceptance check, live.** `docs/layout.md`'s receipt section; then in a session here: two agents and a `/compact` each get their row where the table says, and turning each option off stamps none.
+5. **`AR5`, docs and the acceptance check, live.** The docs are done: `docs/layout.md`'s receipt section draws both rows, in [A subagent's run](../../../docs/layout.md#a-subagents-run) and [A typed `/compact`](../../../docs/layout.md#a-typed-compact).
+   The live check is open: in a session here, two agents and a `/compact` each get their row where the table says, and turning each option off stamps none.
    The log names, once per outcome of each `/compact` row, its `requestId` and the `/compact` it leads to or none (`compact receipt: row "<requestId>" is the record of …`), held against the `uuid` of the `/compact`'s record in the transcript, so the check shows the `requestId` is that `uuid`.
    It needs `AR3` and `AR4`.
 
