@@ -238,7 +238,7 @@ async function inTime<T>($: $, what: string, p: Promise<T>): Promise<T> {
 }
 
 // What the receipts trial has logged, so each shape is logged once
-// (agents/plans/open/agent-compact-receipts.md, AR1).
+// (agents/plans/closed/agent-compact-receipts.md, AR1).
 const tried = new Set<string>()
 
 /** `what` and `shape`, logged the first time that pair is seen. */

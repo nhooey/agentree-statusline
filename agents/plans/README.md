@@ -6,9 +6,8 @@
 
 None.
 
-## Ready (5)
+## Ready (4)
 
-- [Receipts for a subagent's run and a typed /compact](open/agent-compact-receipts.md) `agent-compact-receipts`
 - [Configuration: one set of options, merged from files and flags](open/config-merge.md) `config-merge`
 - [The account's dollar credits on the band](open/credit-balances.md) `credit-balances`
 - [agentree-statusline sees every session and subagent start behind cc-plugin-sec-default](open/hook-order-behind-sec-default.md) `hook-order-behind-sec-default`
@@ -39,4 +38,4 @@ None.
 
 ## Closed
 
-3 in [closed/](closed/): 3 implemented, 0 rejected, 0 abandoned, 0 superseded.
+4 in [closed/](closed/): 4 implemented, 0 rejected, 0 abandoned, 0 superseded.
