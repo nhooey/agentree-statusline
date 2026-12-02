@@ -33,8 +33,8 @@ import {
 } from './world.ts'
 import type { Ran, Run, World } from './world.ts'
 import {
-  agentRunsKey, compactCommandKey, compactKey, orderRows, partsOf,
-  receiptKey, startKey,
+  agentRunsKey, orderRows, partsOf, receiptCompactsKey, receiptKey,
+  startKey,
 } from '../hooks/register.tsx'
 import { drawingNote, ioText } from '../hooks/profile.ts'
 import { LOG_NAME } from '../hooks/log.ts'
@@ -73,7 +73,8 @@ import {
 } from '../src/band.ts'
 import {
   agentRunLines, agentRunRecords, agentRunRow, agentRunWindow, compactRow,
-  receiptLines, rowLines, stampedOf, startLine, turnKey, withEngineDuration,
+  inTurns, receiptLines, receiptTurn, rowLines, stampedOf, startLine,
+  turnKey, withEngineDuration,
 } from '../src/receipt.ts'
 import type { Span } from '../src/spans.ts'
 import * as spec from '../src/spec.ts'
@@ -2720,8 +2721,10 @@ async function until(w: World, ms: number) {
 
 /** The receipt's lines as the closing line should draw them at `now`,
  * worked out from the transcript's bytes: receiptLines over the cost
- * document, at the band's width with the band's indent. */
-async function receiptOf(w: World, now: number): Promise<Span[][]> {
+ * document, at the band's width with the band's indent, for a turn that
+ * took `durationMs`. */
+async function receiptOf(w: World, now: number,
+  durationMs = ASKED_MS): Promise<Span[][]> {
   const doc = lastDoc(w)
   const records = _recordsOf(bytesOf(w, RESUMED))
   const readings = readingsOf(w, RESUMED)
@@ -2731,7 +2734,7 @@ async function receiptOf(w: World, now: number): Promise<Span[][]> {
   const snap = seedLimitsSnapshot(baseLimits(prepared), prepared.reading)
   const fig = withEngineDuration(costFigures(turns, windowFor(turns,
     Number(doc.context_window)), CALIB, snap, prepared, now,
-  Intl.DateTimeFormat().resolvedOptions().timeZone), ASKED_MS)
+  Intl.DateTimeFormat().resolvedOptions().timeZone), durationMs)
   const main = bandRows(BAND_ST, doc,
     { rate: null, phase: 'done' }).main
   return receiptLines(BAND_ST, fig, COLS, HIDE, true, main, STAMPED, INSET,
@@ -2883,42 +2886,50 @@ async function underAnswerRows($: any, text: string) {
   return box ? drawnRows({ drawn: async () => box }) : []
 }
 
+// How long the turn wokeWhileRunning runs took.
+const WAKE_MS = 7_000
+
+/** A turn a task notification opens while an agent still runs, which
+ * Claude Code closes with no line, run to its receipt's stamp. */
+async function wokeWhileRunning($: any, w: World) {
+  resumed(w)
+  await $.session.start({ cwd: CWD, surface: 'terminal',
+    isInteractive: true })
+  await settle()
+  await $.ui.mount({ plugin: 'agentree-statusline', surface: 'terminal',
+    component: 'AbovePrompt', props: BAND })
+  // The turn before ended waiting on one background agent, and the
+  // notification opens the next with that agent still running: Claude
+  // Code drops the second turn_duration, `Waiting for 1 background
+  // agent` again, and draws no TurnDuration for it.
+  const NOTICE = '<task-notification>\n<task-id>a1</task-id>\n' +
+    '<status>completed</status>\n</task-notification>'
+  grow(w, { durationMs: 9_000, isSidechain: false,
+    pendingBackgroundAgentCount: 1, subtype: 'turn_duration',
+    timestamp: '2026-08-16T02:19:00Z', type: 'system' },
+  { message: { content: NOTICE }, origin: { kind: 'task-notification' },
+    promptId: 'p-wake', promptSource: 'system',
+    timestamp: '2026-08-16T02:20:00Z', type: 'user',
+    userType: 'external' })
+  await $.turn.start({ text: NOTICE, turnId: 't-wake' })
+  await settle()
+  await $.turn.complete({ answer: 'Still running.', durationMs: WAKE_MS,
+    isAborted: false, turnId: 't-wake', reason: 'answer' })
+  await settle()
+  await w.clock.settle()
+  grow(w, { ...ANSWER, message: { ...ANSWER.message, id: 'req-w1',
+    content: [{ text: 'Still running.', type: 'text' }] },
+  requestId: 'req-w1', timestamp: '2026-08-16T02:20:06Z' },
+  { durationMs: WAKE_MS, isSidechain: false,
+    pendingBackgroundAgentCount: 1, subtype: 'turn_duration',
+    timestamp: '2026-08-16T02:20:07Z', type: 'system' })
+}
+
 test('a turn a task notification opens while an agent still runs, which ' +
   'Claude Code closes with no line, gets its receipt under its answer',
   async ($, on) => {
     const w = world(on)
-    resumed(w)
-    await $.session.start({ cwd: CWD, surface: 'terminal',
-      isInteractive: true })
-    await settle()
-    await $.ui.mount({ plugin: 'agentree-statusline', surface: 'terminal',
-      component: 'AbovePrompt', props: BAND })
-    // The turn before ended waiting on one background agent, and the
-    // notification opens the next with that agent still running: Claude
-    // Code drops the second turn_duration, `Waiting for 1 background
-    // agent` again, and draws no TurnDuration for it.
-    const NOTICE = '<task-notification>\n<task-id>a1</task-id>\n' +
-      '<status>completed</status>\n</task-notification>'
-    const WAKE_MS = 7_000
-    grow(w, { durationMs: 9_000, isSidechain: false,
-      pendingBackgroundAgentCount: 1, subtype: 'turn_duration',
-      timestamp: '2026-08-16T02:19:00Z', type: 'system' },
-    { message: { content: NOTICE }, origin: { kind: 'task-notification' },
-      promptId: 'p-wake', promptSource: 'system',
-      timestamp: '2026-08-16T02:20:00Z', type: 'user',
-      userType: 'external' })
-    await $.turn.start({ text: NOTICE, turnId: 't-wake' })
-    await settle()
-    await $.turn.complete({ answer: 'Still running.', durationMs: WAKE_MS,
-      isAborted: false, turnId: 't-wake', reason: 'answer' })
-    await settle()
-    await w.clock.settle()
-    grow(w, { ...ANSWER, message: { ...ANSWER.message, id: 'req-w1',
-      content: [{ text: 'Still running.', type: 'text' }] },
-    requestId: 'req-w1', timestamp: '2026-08-16T02:20:06Z' },
-    { durationMs: WAKE_MS, isSidechain: false,
-      pendingBackgroundAgentCount: 1, subtype: 'turn_duration',
-      timestamp: '2026-08-16T02:20:07Z', type: 'system' })
+    await wokeWhileRunning($, w)
     await until(w, 5_000)
     expect(stamped(w)).toBe(true)
     await w.clock.advance(1_000)
@@ -2936,6 +2947,28 @@ test('a turn a task notification opens while an agent still runs, which ' +
     await blankClosing($, 'Worked', WAKE_MS)
     await w.clock.advance(5_000)
     expect(logOf(w)).not.toContain('no receipt')
+  })
+
+test('under starts-kept 1 a receipt under its answer keeps its rows there',
+  async ($, on) => {
+    const w = world(on)
+    w.files.set(LOCAL, encoder.encode('starts-kept: 1\n'))
+    await wokeWhileRunning($, w)
+    // The key the answer draws is the one kept, the closing line's pushed
+    // out.
+    const kept = () => (w.store.get('receipts') as string[] | undefined) ?? []
+    for (let t = 0; t < 6_000 && !kept()[0]?.startsWith('receipt-answer:');
+      t += 500) {
+      await w.clock.advance(500)
+    }
+    expect(kept().length).toBe(1)
+    expect(kept()[0].startsWith('receipt-answer:')).toBe(true)
+    expect(stamped(w)).toBe(false)
+    const filed = w.store.get(kept()[0]) as { rows: { spans: Span[] }[] }
+    const want = filed.rows.map((r) => r.spans)
+    expect(text(want.at(-1)!)).toContain('p-wake')
+    expect(await underAnswerRows($, '  Still   running. ')).toEqual(
+      expected(want))
   })
 
 test('a turn whose closing line Claude Code draws keeps its receipt there, ' +
@@ -3103,7 +3136,7 @@ test('a turn the context was compacted in gets its receipt and tag, the ' +
     // An automatic compaction is no typed /compact: the refreshes file it
     // no receipt of its own.
     await w.clock.advance(CONFIG.tickMs)
-    expect(w.stored.filter((k) => k.startsWith('compact'))).toEqual([])
+    expect(compactWrites(w)).toBe(0)
     expect(logOf(w)).not.toContain('/compact receipt')
   })
 
@@ -3561,7 +3594,7 @@ test('rows.agent-run.transcript false files no subagent receipt',
   })
 
 // ════════════════════════════════════════════════════════════════════════════
-// A typed /compact, and its receipt under its own row.
+// A typed /compact, and its row on the receipt of the turn after it.
 // ════════════════════════════════════════════════════════════════════════════
 
 // The uuid of the typed /compact's own record, which its row is drawn as.
@@ -3622,10 +3655,62 @@ async function compactDrawn($: any, requestId: string) {
   return drawnRows(await compactMounted($, requestId))
 }
 
-/** The /compact receipts' keys the plugin has written, each time it wrote
- * one. */
-const compactsStored = (w: World) => w.stored.filter((k) =>
-  k.startsWith('compact:') || k.startsWith('compact-command:'))
+/** The boundaries of the /compacts filed and owed a row on a later
+ * receipt, in the order they were filed. */
+const compactsOwed = (w: World): string[] =>
+  ((w.store.get(receiptCompactsKey(SESSION)) as
+    { owed: { boundary: string }[] } | undefined)?.owed ?? [])
+    .map((c) => c.boundary)
+
+/** How many times the plugin wrote the /compacts owed. */
+const compactWrites = (w: World) =>
+  w.stored.filter((k) => k === receiptCompactsKey(SESSION)).length
+
+/** A turn's records as askLive writes them: its prompt, `id`, stamped at
+ * the clock, and its answer, a request of its own. */
+const promptOf = (w: World, id: string) => ({ message: { content: ASKED },
+  promptId: id, promptSource: 'typed', timestamp: stampAgo(w, 0),
+  type: 'user', userType: 'external' })
+const answerOf = (w: World, id: string) => ({ ...ANSWER,
+  message: { ...ANSWER.message, id: 'req-' + id }, requestId: 'req-' + id,
+  timestamp: stampAgo(w, 0) })
+/** turn.complete of the turn askAfter runs as `id`, after `ms`. */
+const completeOf = (id: string, ms: number) => ({ ...COMPLETE,
+  durationMs: ms, turnId: 't-' + id })
+
+/** Moves the clock on in the plugin's polling steps until the receipt of
+ * the turn that took `ms` is stamped, or 5 seconds have passed. */
+async function untilAt(w: World, ms: number) {
+  for (let t = 0; t < 5_000 && !w.store.has('receipt-at:' + ms); t += 500) {
+    await w.clock.advance(500)
+  }
+  expect(w.store.has('receipt-at:' + ms)).toBe(true)
+}
+
+/** A turn typed after the /compacts, run as askLive runs one, opened with
+ * prompt `id` and taking `ms`: its prompt stamped at the clock,
+ * turn.complete, then its answer; and the clock moved on until its
+ * receipt is stamped. */
+async function askAfter($: any, w: World, id = 'p-resume', ms = ASKED_MS) {
+  grow(w, promptOf(w, id))
+  await $.turn.start({ text: ASKED, turnId: 't-' + id })
+  await settle()
+  await $.turn.complete(completeOf(id, ms))
+  await settle()
+  grow(w, answerOf(w, id))
+  await untilAt(w, ms)
+}
+
+/** The receipt the turn askAfter ran, taking `ms`, should stamp with
+ * `compacts`, each a /compact's lines: the turn's own rows (receiptOf),
+ * then each /compact's in turn, then the blank row and the 🔺🔖 tag
+ * line. */
+async function receiptWith(w: World, compacts: Span[][][] = [],
+  ms = ASKED_MS) {
+  const turn = await receiptOf(w, w.clock.now() / 1000, ms)
+  expect(text(turn.at(-2)!)).toBe(' ')
+  return [...turn.slice(0, -2), ...compacts.flat(), ...turn.slice(-2)]
+}
 
 /** The receipt of a typed /compact that read `pre` tokens in `ms` and
  * summarised them as `summary` (compactWritten), as its row should draw
@@ -3646,29 +3731,29 @@ function compactTurns(w: World) {
     .filter((u) => u.compact && u.text === '/compact (manual)')
 }
 
-test('a typed /compact gets its receipt under its own row, filed once ' +
-  'its record follows its boundary', async ($, on) => {
+test('a typed /compact\'s row goes on the receipt of the turn after it, ' +
+  'filed once its record follows its boundary', async ($, on) => {
   const w = world(on)
   await agentSession($, w)
-  // The boundary lands, its record not yet: nothing filed, and the row,
-  // drawn as it was typed, draws nothing.
+  // The boundary lands, its record not yet: nothing filed.
   await w.clock.advance(20_000)
   const c = compactWritten(w, 100)
   grow(w, ...c.head)
   await w.clock.advance(CONFIG.tickMs - 20_000)
   expect(logOf(w)).toContain('compact receipt: the /compact at "' +
     c.boundary + '" waits for its record')
-  expect(compactsStored(w)).toEqual([])
-  const ui = await compactMounted($, COMPACT_UUID)
-  expect(await drawnRows(ui)).toEqual([])
-  // Its record is written: the next refresh files it, by its record, then
-  // by its boundary, and its row draws it.
+  expect(compactsOwed(w)).toEqual([])
+  // Its record is written: the next refresh files it, owed to the next
+  // turn's receipt.
   grow(w, ...c.command)
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([compactCommandKey(SESSION,
-    COMPACT_UUID), compactKey(SESSION, c.boundary)])
-  expect(w.store.get(compactCommandKey(SESSION, COMPACT_UUID)))
-    .toBe(compactKey(SESSION, c.boundary))
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  expect(logOf(w)).toContain('compact receipt: the /compact at "' +
+    c.boundary + '" filed for the next receipt, its record "' +
+    COMPACT_UUID + '"')
+  // The /compact's own row draws none of it: Claude Code draws that row
+  // as it is typed, before its boundary lands, and never again.
+  expect(await compactDrawn($, COMPACT_UUID)).toEqual([])
   const want = compactWant()
   // Its figures are the fold's for the compaction, which the stamped
   // receipt's 🎮 counts: the same tokens, priced the same.
@@ -3686,50 +3771,349 @@ test('a typed /compact gets its receipt under its own row, filed once ' +
   expect(row).toContain('~')
   expect(row).toContain(spec.E_IDLE)
   expect(want[0].every((s) => s.dim)).toBe(true)
-  // The row drawn as it was typed draws it, once filed.
-  expect(await drawnRows(ui)).toEqual(expected(want))
-  // Another /compact's row draws none of it.
-  expect(await compactDrawn($, 'f0f0f0f0')).toEqual([])
-  // Filed once, and each outcome of each row logged once.
+  // Filed once: the refreshes after file it no more.
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w).length).toBe(2)
+  expect(compactWrites(w)).toBe(1)
+  // The next turn's receipt draws it, after the turn's own rows and
+  // before its tag line, and owes it no more.
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [want])))
+  expect(compactsOwed(w)).toEqual([])
+  expect(w.store.has(receiptCompactsKey(SESSION))).toBe(false)
   expect(logOf(w)).toContain('compact receipt: the /compact at "' +
-    c.boundary + '" filed, its record "' + COMPACT_UUID + '"')
-  expect(logOf(w).split('compact receipt: row "' + COMPACT_UUID +
-    '" is the record of the /compact at "' + c.boundary + '"').length)
-    .toBe(2)
-  expect(logOf(w)).toContain('compact receipt: row "f0f0f0f0" is the ' +
-    'record of no /compact filed')
+    c.boundary + '" stamped on the receipt of "' + 'p-resume'.slice(0, 8) +
+    '"')
+  // Counted once: 🎤 bills the turn alone, its prompt's tokens and none of
+  // the compaction's, which the fold keeps as a turn of its own; 🎮 sums
+  // that turn once, with the rest.
+  const [turns] = inTurns(turnsOf(_recordsOf(bytesOf(w, RESUMED)),
+    () => []), [])
+  const billed = turns[receiptTurn(turns)]
+  expect([billed.prompt_id, billed.compact, billed.cache_read])
+    .toEqual(['p-resume', false, 41_000])
+  expect(turns.filter((u) => u.compact).length).toBe(1)
+  // The turn after draws it no more, and nothing files it again.
+  await w.clock.advance(CONFIG.tickMs)
+  await askAfter($, w, 'p-second', 7_000)
+  expect(await closing($, 7_000)).toEqual(expected(
+    await receiptWith(w, [], 7_000)))
+  expect(compactWrites(w)).toBe(1)
+  expect(logOf(w).split('stamped on the receipt').length).toBe(2)
   expect(logOf(w)).not.toContain('no /compact receipt')
+  expect(logOf(w)).not.toContain('no receipt')
   expect(w.logged).toEqual([])
 })
 
-test('two typed /compacts each get their own receipt under their own row',
-  async ($, on) => {
-    const w = world(on)
-    await agentSession($, w)
-    const first = compactWritten(w, 100)
-    grow(w, ...first.head, ...first.command)
-    const ui1 = await compactMounted($, COMPACT_UUID)
-    await w.clock.advance(CONFIG.tickMs)
-    // A minute on, a second /compact, of fewer tokens, less time and a
-    // longer summary.
-    await w.clock.advance(60_000)
-    const longer = 'x'.repeat(40_000)
-    const second = compactWritten(w, 100, 'c1c1c1c1', 120_000, 4_000,
-      longer)
-    grow(w, ...second.head, ...second.command)
-    const ui2 = await compactMounted($, 'c1c1c1c1')
-    await w.clock.advance(CONFIG.tickMs)
-    const want1 = compactWant()
-    const want2 = compactWant(120_000, 4_000, longer)
-    expect(text(want1[0])).not.toBe(text(want2[0]))
-    expect(await drawnRows(ui1)).toEqual(expected(want1))
-    expect(await drawnRows(ui2)).toEqual(expected(want2))
-    expect(w.store.get(compactCommandKey(SESSION, 'c1c1c1c1')))
-      .toBe(compactKey(SESSION, second.boundary))
-    expect(logOf(w)).not.toContain('no /compact receipt')
-  })
+test('two typed /compacts before one turn both go on its receipt, in the ' +
+  'order they ran', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  const first = compactWritten(w, 100)
+  grow(w, ...first.head, ...first.command)
+  await w.clock.advance(CONFIG.tickMs)
+  // A minute on, a second /compact, of fewer tokens, less time and a
+  // longer summary.
+  await w.clock.advance(60_000)
+  const longer = 'x'.repeat(40_000)
+  const second = compactWritten(w, 100, 'c1c1c1c1', 120_000, 4_000,
+    longer)
+  grow(w, ...second.head, ...second.command)
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactsOwed(w)).toEqual([first.boundary, second.boundary])
+  const want1 = compactWant()
+  const want2 = compactWant(120_000, 4_000, longer)
+  expect(text(want1[0])).not.toBe(text(want2[0]))
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [want1, want2])))
+  expect(compactsOwed(w)).toEqual([])
+  expect(logOf(w)).not.toContain('no /compact receipt')
+})
+
+test('a /compact filed while a receipt is stamped stays owed, and is drawn ' +
+  'once, on the next receipt', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  // A turn ends; its answer is not written yet, so its receipt waits.
+  await endedUnanswered($, w)
+  await w.clock.advance(1_000)
+  expect(stamped(w)).toBe(false)
+  // Its answer lands, then a /compact typed once it ended, 600 ms ago, and
+  // a refresh, which a subagent's end asks for, files the /compact before
+  // the clock moves on to the receipt's next read.
+  grow(w, answerOf(w, 'p-resume'))
+  const c = compactWritten(w, 100, COMPACT_UUID, COMPACT_PRE, 500)
+  grow(w, ...c.head, ...c.command)
+  await $.turn.complete(agentEnd('t-other', 1_000, 0, 'other'))
+  await settle()
+  expect(stamped(w)).toBe(false)
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  // The turn's receipt takes none of it: the /compact came after its
+  // prompt.
+  await untilAt(w, ASKED_MS)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w)))
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  // The next turn's receipt draws it, once.
+  await w.clock.advance(1_000)
+  await askAfter($, w, 'p-second', 7_000)
+  expect(await closing($, 7_000)).toEqual(expected(
+    await receiptWith(w, [compactWant(COMPACT_PRE, 500)], 7_000)))
+  expect(compactsOwed(w)).toEqual([])
+  expect(compactWrites(w)).toBe(1)
+  expect(logOf(w).split('" stamped on the receipt of "' +
+    'p-second'.slice(0, 8) + '"').length).toBe(2)
+  expect(logOf(w).split('stamped on the receipt').length).toBe(2)
+})
+
+/** A turn opened with prompt p-resume and ended, taking ASKED_MS, its
+ * answer not yet written, so its receipt waits for it. */
+async function endedUnanswered($: any, w: World) {
+  grow(w, promptOf(w, 'p-resume'))
+  await $.turn.start({ text: ASKED, turnId: 't-p-resume' })
+  await settle()
+  await $.turn.complete(completeOf('p-resume', ASKED_MS))
+  await settle()
+}
+
+/** A gate for the store's writes or reads: `held` once a call waits at
+ * it, until `release`. */
+function storeGate() {
+  const gate = { held: false, release: () => {} }
+  const open = new Promise<void>((r) => { gate.release = r })
+  return { gate, wait: async () => { gate.held = true; await open } }
+}
+
+test('a /compact filed while a receipt takes the /compacts owed waits for ' +
+  'the take, and stays owed', async ($, on) => {
+  const w = world(on)
+  // The receipt's own write waits, inside its take of the /compacts owed.
+  const { gate, wait } = storeGate()
+  w.storeCalls.set = (key) => key === 'receipt-at:' + ASKED_MS &&
+    !gate.held ? wait() : undefined
+  await agentSession($, w)
+  const a = compactWritten(w, 100)
+  grow(w, ...a.head, ...a.command)
+  await w.clock.advance(CONFIG.tickMs)
+  await endedUnanswered($, w)
+  grow(w, answerOf(w, 'p-resume'))
+  for (let t = 0; t < 5_000 && !gate.held; t += 500) {
+    await w.clock.advance(500)
+  }
+  expect(gate.held).toBe(true)
+  // A /compact typed once the turn ended, and a refresh, which a
+  // subagent's end asks for, to file it: the filing waits for the take,
+  // so what is owed is as the take found it.
+  const b = compactWritten(w, 100, 'c1c1c1c1', COMPACT_PRE, 100)
+  grow(w, ...b.head, ...b.command)
+  const ended = $.turn.complete(agentEnd('t-other', 1_000, 0, 'other'))
+  await settle()
+  expect(compactsOwed(w)).toEqual([a.boundary])
+  // The take lets go of the first; the filing then owes the second.
+  gate.release()
+  await ended
+  await settle()
+  // The receipt draws the first alone; its 🎮 was laid out before the
+  // second landed, so only its /compact rows are compared.
+  const rows = (await closing($, ASKED_MS)).map((r) => r.text)
+  expect(rows.filter((t) => t.includes('/compact (manual)'))).toEqual(
+    expected(compactWant()).map((r) => r.text))
+  expect(compactsOwed(w)).toEqual([b.boundary])
+})
+
+test('a /compact whose filing runs on past readLimitMs is filed once, by ' +
+  'that filing alone', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  const c = compactWritten(w, 100)
+  grow(w, ...c.head, ...c.command)
+  // The filing's read of the /compacts owed waits.
+  const { gate, wait } = storeGate()
+  w.storeCalls.get = (key) => key === receiptCompactsKey(SESSION) &&
+    !gate.held ? wait() : undefined
+  await w.clock.advance(CONFIG.tickMs)
+  expect(gate.held).toBe(true)
+  // Dropped by its refresh, it runs on; the refreshes after run beside
+  // it, and file nothing.
+  await w.clock.advance(CONFIG.readLimitMs)
+  expect(logOf(w)).toContain('refresh: no /compact receipt: the /compact ' +
+    'receipts still running after ' + CONFIG.readLimitMs / 1000 +
+    's, dropped')
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactWrites(w)).toBe(0)
+  gate.release()
+  await settle()
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactWrites(w)).toBe(1)
+  expect(logOf(w).split('" filed for the next receipt').length).toBe(2)
+})
+
+test('a receipt whose index write fails is drawn all the same, and lets ' +
+  'go of the /compacts it took', async ($, on) => {
+  const w = world(on)
+  // The index's write that adds the receipt fails, once, its value
+  // written before it.
+  let failed = false
+  w.storeCalls.set = (key, value) => {
+    if (!failed && key === 'receipts' && Array.isArray(value) &&
+      value.includes('receipt-at:' + ASKED_MS)) {
+      failed = true
+      throw new Error('store.set failed: receipts')
+    }
+  }
+  await agentSession($, w)
+  const c = compactWritten(w, 100)
+  grow(w, ...c.head, ...c.command)
+  await w.clock.advance(CONFIG.tickMs)
+  await askAfter($, w)
+  expect(failed).toBe(true)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
+  expect(compactsOwed(w)).toEqual([])
+  expect(logOf(w)).toContain('receipt filed, but not kept in the receipts ' +
+    'index, so starts-kept never drops it: "' + 'p-resume'.slice(0, 8) + '"')
+  expect(logOf(w)).not.toContain('could not be let go')
+  // The next receipt draws it no more.
+  await w.clock.advance(CONFIG.tickMs)
+  await askAfter($, w, 'p-second', 7_000)
+  expect(await closing($, 7_000)).toEqual(expected(
+    await receiptWith(w, [], 7_000)))
+})
+
+test('a receipt that cannot let go of the /compacts it took is drawn, and ' +
+  'the next receipt draws them again', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  const a = compactWritten(w, 100)
+  grow(w, ...a.head, ...a.command)
+  await w.clock.advance(CONFIG.tickMs)
+  // A turn ends, and a /compact typed once it ended is filed while its
+  // receipt waits for its answer.
+  await endedUnanswered($, w)
+  await w.clock.advance(1_000)
+  grow(w, answerOf(w, 'p-resume'))
+  const b = compactWritten(w, 100, 'c1c1c1c1', COMPACT_PRE, 500)
+  grow(w, ...b.head, ...b.command)
+  await $.turn.complete(agentEnd('t-other', 1_000, 0, 'other'))
+  await settle()
+  expect(compactsOwed(w)).toEqual([a.boundary, b.boundary])
+  // The receipt's write of the second, still owed, fails.
+  w.failSet.add(receiptCompactsKey(SESSION))
+  await untilAt(w, ASKED_MS)
+  expect(w.failSet.size).toBe(0)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
+  expect(logOf(w)).toContain('compact receipt: the receipt is filed, but ' +
+    'the /compacts it took could not be let go: the next receipt draws ' +
+    'them again')
+  expect(compactsOwed(w)).toEqual([a.boundary, b.boundary])
+  // The next receipt draws the first again, the lesser evil beside a row
+  // drawn nowhere, and the second.
+  await w.clock.advance(1_000)
+  await askAfter($, w, 'p-second', 7_000)
+  expect(await closing($, 7_000)).toEqual(expected(
+    await receiptWith(w, [compactWant(), compactWant(COMPACT_PRE, 500)],
+      7_000)))
+  expect(compactsOwed(w)).toEqual([])
+})
+
+test('a /compact owed when a session ends is drawn on the first receipt ' +
+  'after the session is resumed', async ($, on) => {
+  const w = world(on)
+  // The load before filed a /compact after the session's last turn; the
+  // store keeps it under the session's id.
+  const c = compactWritten(w, 60_000)
+  w.store.set(receiptCompactsKey(SESSION), { owed: [{ boundary: c.boundary,
+    compaction: { label: '/compact (manual)', preTokens: COMPACT_PRE,
+      outTokens: 15, secs: COMPACT_MS / 1000 } }], saved_at: NOW })
+  await agentSession($, w)
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
+  expect(compactsOwed(w)).toEqual([])
+})
+
+test('an owed entry that is not a whole /compact is dropped and logged ' +
+  'once, and the receipt is stamped with the rest', async ($, on) => {
+  const w = world(on)
+  const c = compactWritten(w, 60_000)
+  w.store.set(receiptCompactsKey(SESSION), { owed: [
+    { boundary: '2026-08-16T02:00:00Z' },
+    { boundary: c.boundary, compaction: { label: '/compact (manual)',
+      preTokens: COMPACT_PRE, outTokens: 15, secs: COMPACT_MS / 1000 } }],
+  saved_at: NOW })
+  await agentSession($, w)
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
+  expect(compactsOwed(w)).toEqual([])
+  expect(logOf(w).split('compact receipt: 1 owed entry is not a whole ' +
+    '/compact, dropped').length).toBe(2)
+  expect(logOf(w)).not.toContain('no receipt')
+})
+
+test('under starts-kept 1 the receipt that takes a /compact keeps its ' +
+  'closing line', async ($, on) => {
+  const w = world(on)
+  w.files.set(LOCAL, encoder.encode('starts-kept: 1\n'))
+  await agentSession($, w)
+  const c = compactWritten(w, 100)
+  grow(w, ...c.head, ...c.command)
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
+})
+
+test('a session start drops the /compact receipts drawn under their own ' +
+  'row, and owed /compacts written over 31 days ago', async ($, on) => {
+  const w = world(on)
+  const owed = (days: number) => ({ owed: [], saved_at: NOW - days * 86400 })
+  w.store.set('compacts', ['compact:a'])
+  w.store.set('compact:a', { rows: [], boundary: 'b', command: 'u' })
+  w.store.set('compact-command:a', 'compact:a')
+  w.store.set('receipt-compacts:old', owed(40))
+  w.store.set('receipt-compacts:new', owed(30))
+  w.store.set('receipt-compacts:no-time', { owed: [] })
+  // A key that only starts as the index's did is another's, and kept.
+  w.store.set('compacts-kept', 1)
+  await start($, w, 'terminal', STATUS)
+  for (const k of ['compacts', 'compact:a', 'compact-command:a',
+    'receipt-compacts:old', 'receipt-compacts:no-time']) {
+    expect(w.store.has(k)).toBe(false)
+  }
+  expect(w.store.get('receipt-compacts:new')).toEqual(owed(30))
+  expect(w.store.get('compacts-kept')).toBe(1)
+})
+
+test('a turn that bills nothing leaves the /compacts owed to the next ' +
+  'receipt', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  const c = compactWritten(w, 100)
+  grow(w, ...c.head, ...c.command)
+  await w.clock.advance(CONFIG.tickMs)
+  // A turn interrupted before any request: no receipt, and the /compact
+  // stays owed.
+  grow(w, { message: { content: 'Stop.' }, promptId: 'p-stop',
+    promptSource: 'typed', timestamp: stampAgo(w, 1_000), type: 'user',
+    userType: 'external' })
+  await $.turn.start({ text: 'Stop.', turnId: 't-stop' })
+  await settle()
+  await $.turn.complete({ answer: '', durationMs: 1_000, isAborted: true,
+    turnId: 't-stop', reason: 'aborted' })
+  await settle()
+  await w.clock.advance(5_000)
+  expect(stamped(w)).toBe(false)
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
+  expect(compactsOwed(w)).toEqual([])
+})
 
 test('a /compact whose record is not written within receiptWaitMs of its ' +
   'boundary is given up, and files nothing after', async ($, on) => {
@@ -3747,11 +4131,18 @@ test('a /compact whose record is not written within receiptWaitMs of its ' +
   expect(logOf(w)).toContain('no /compact receipt: its record was not ' +
     'written within ' + CONFIG.receiptWaitMs / 1000 + 's: "' + c.boundary +
     '"')
-  // Its record comes after all: given up, it is filed no receipt.
+  // Its record comes after all: given up, it is filed no receipt, and the
+  // next turn's receipt draws the next /compact alone.
   grow(w, ...c.command)
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([])
-  expect(await compactDrawn($, COMPACT_UUID)).toEqual([])
+  expect(compactWrites(w)).toBe(0)
+  const next = compactWritten(w, 100, 'c1c1c1c1')
+  grow(w, ...next.head, ...next.command)
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactsOwed(w)).toEqual([next.boundary])
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
 })
 
 test('a /compact waiting for its record over several refreshes is logged ' +
@@ -3775,36 +4166,30 @@ test('a /compact waiting for its record over several refreshes is logged ' +
   grow(w, ...c.command)
   await w.clock.advance(CONFIG.tickRunningMs)
   expect(1_000 + 4 * CONFIG.tickRunningMs).toBeLessThan(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([compactCommandKey(SESSION,
-    COMPACT_UUID), compactKey(SESSION, c.boundary)])
+  expect(compactsOwed(w)).toEqual([c.boundary])
   expect(logOf(w).split(waits).length).toBe(2)
 })
 
-test('a /compact whose receipt write fails after its record\'s is filed ' +
-  'whole on the next refresh', async ($, on) => {
-  const w = world(on)
-  await agentSession($, w)
-  const c = compactWritten(w, 100)
-  grow(w, ...c.head, ...c.command)
-  const ui = await compactMounted($, COMPACT_UUID)
-  w.failSet.add(compactKey(SESSION, c.boundary))
-  await w.clock.advance(CONFIG.tickMs)
-  // The record's key is written, the receipt's is not: the row draws
-  // nothing.
-  expect(compactsStored(w)).toEqual([compactCommandKey(SESSION,
-    COMPACT_UUID)])
-  expect(logOf(w)).toContain('compact receipt: the /compact at "' +
-    c.boundary + '" not written, tried again each refresh for up to ' +
-    CONFIG.receiptWaitMs / 1000 + 's: ')
-  expect(await drawnRows(ui)).toEqual([])
-  // The next refresh files both again, and the row draws it.
-  await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([compactCommandKey(SESSION,
-    COMPACT_UUID), compactCommandKey(SESSION, COMPACT_UUID),
-  compactKey(SESSION, c.boundary)])
-  expect(await drawnRows(ui)).toEqual(expected(compactWant()))
-  expect(logOf(w)).not.toContain('no /compact receipt')
-})
+test('a /compact whose filing fails is filed on the next refresh',
+  async ($, on) => {
+    const w = world(on)
+    await agentSession($, w)
+    const c = compactWritten(w, 100)
+    grow(w, ...c.head, ...c.command)
+    w.failSet.add(receiptCompactsKey(SESSION))
+    await w.clock.advance(CONFIG.tickMs)
+    expect(compactsOwed(w)).toEqual([])
+    expect(logOf(w)).toContain('compact receipt: the /compact at "' +
+      c.boundary + '" not written, tried again each refresh for up to ' +
+      CONFIG.receiptWaitMs / 1000 + 's: ')
+    // The next refresh files it, and the next turn's receipt draws it.
+    await w.clock.advance(CONFIG.tickMs)
+    expect(compactsOwed(w)).toEqual([c.boundary])
+    await askAfter($, w)
+    expect(await closing($, ASKED_MS)).toEqual(expected(
+      await receiptWith(w, [compactWant()])))
+    expect(logOf(w)).not.toContain('no /compact receipt')
+  })
 
 test('a /compact whose receipt write keeps failing is tried each refresh ' +
   'for receiptWaitMs, logged once, then given up', async ($, on) => {
@@ -3824,29 +4209,27 @@ test('a /compact whose receipt write keeps failing is tried each refresh ' +
   // receiptWaitMs past the first failure.
   const steps = CONFIG.receiptWaitMs / CONFIG.tickRunningMs
   for (let i = 0; i < steps; i++) {
-    w.failSet.add(compactKey(SESSION, c.boundary))
+    w.failSet.add(receiptCompactsKey(SESSION))
     await w.clock.advance(CONFIG.tickRunningMs)
+    // Tried: the failing write was taken.
+    expect(w.failSet.size).toBe(0)
   }
-  const tried = compactsStored(w).length
-  expect(tried).toBe(steps)
   expect(logOf(w).split(failed).length).toBe(2)
   expect(logOf(w)).not.toContain(gaveUp)
-  w.failSet.add(compactKey(SESSION, c.boundary))
+  w.failSet.add(receiptCompactsKey(SESSION))
   await w.clock.advance(CONFIG.tickRunningMs)
   expect(logOf(w).split(gaveUp).length).toBe(2)
   // Given up: no refresh after tries it again.
-  const given = compactsStored(w).length
   for (let i = 0; i < 4; i++) await w.clock.advance(CONFIG.tickRunningMs)
-  expect(compactsStored(w).length).toBe(given)
-  expect(compactsStored(w).every((k) => k.startsWith('compact-command:')))
-    .toBe(true)
+  expect(compactWrites(w)).toBe(0)
+  expect(compactsOwed(w)).toEqual([])
   expect(logOf(w).split(failed).length).toBe(2)
   expect(logOf(w).split(gaveUp).length).toBe(2)
-  expect(await compactDrawn($, COMPACT_UUID)).toEqual([])
 })
 
-test('rows.compact.transcript false files no /compact receipt, and turned ' +
-  'on, files none for a /compact run while it was off', async ($, on) => {
+test('rows.compact.transcript false files no /compact and stamps no row on ' +
+  'the next receipt, and turned on, files none for a /compact run while it ' +
+  'was off', async ($, on) => {
   const w = world(on)
   w.files.set(LOCAL, encoder.encode('rows:\n' +
     '  compact: {transcript: false}\n'))
@@ -3854,12 +4237,14 @@ test('rows.compact.transcript false files no /compact receipt, and turned ' +
   const c = compactWritten(w, 100)
   grow(w, ...c.head, ...c.command)
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([])
-  const ui = await compactMounted($, COMPACT_UUID)
-  expect(await drawnRows(ui)).toEqual([])
+  expect(compactWrites(w)).toBe(0)
+  // The next turn's receipt is its own rows alone.
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w)))
   expect(logOf(w)).not.toContain('compact receipt')
   // Turned on: the /compact run while it was off stays without one, and
-  // the next /compact gets its own.
+  // the next /compact gets its own on the next turn's receipt.
   w.files.set(LOCAL, encoder.encode('rows:\n' +
     '  compact: {transcript: true}\n'))
   w.mtimes.set(LOCAL, NOW * 1000 + 1)
@@ -3867,15 +4252,37 @@ test('rows.compact.transcript false files no /compact receipt, and turned ' +
   await settle()
   expect(logOf(w)).toContain('rows.compact.transcript true (project-local)')
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([])
+  expect(compactWrites(w)).toBe(0)
   const next = compactWritten(w, 100, 'c1c1c1c1')
   grow(w, ...next.head, ...next.command)
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([compactCommandKey(SESSION, 'c1c1c1c1'),
-    compactKey(SESSION, next.boundary)])
-  expect(await drawnRows(ui)).toEqual([])
-  expect(await compactDrawn($, 'c1c1c1c1')).toEqual(expected(
-    compactWant()))
+  expect(compactsOwed(w)).toEqual([next.boundary])
+  await askAfter($, w, 'p-second', 7_000)
+  expect(await closing($, 7_000)).toEqual(expected(
+    await receiptWith(w, [compactWant()], 7_000)))
+})
+
+test('rows.compact.transcript turned false before the next turn stamps no ' +
+  '/compact row on its receipt', async ($, on) => {
+  const w = world(on)
+  await agentSession($, w)
+  const c = compactWritten(w, 100)
+  grow(w, ...c.head, ...c.command)
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  // Turned off: the receipt is the turn's own rows alone, and the
+  // /compact is owed no more.
+  w.files.set(LOCAL, encoder.encode('rows:\n' +
+    '  compact: {transcript: false}\n'))
+  w.mtimes.set(LOCAL, NOW * 1000 + 1)
+  await w.clock.advance(CONFIG.tickMs)
+  await settle()
+  expect(logOf(w)).toContain('rows.compact.transcript false (project-local)')
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w)))
+  expect(compactsOwed(w)).toEqual([])
+  expect(logOf(w)).not.toContain('stamped on the receipt')
 })
 
 test('a /compact already in the transcript when the plugin loads gets no ' +
@@ -3891,13 +4298,21 @@ test('a /compact already in the transcript when the plugin loads gets no ' +
     component: 'AbovePrompt', props: BAND })
   await w.clock.advance(CONFIG.tickMs)
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([])
-  expect(await compactDrawn($, COMPACT_UUID)).toEqual([])
+  expect(compactWrites(w)).toBe(0)
   expect(logOf(w)).not.toContain('/compact receipt')
+  // A /compact heard after the load is filed, and the next turn's
+  // receipt draws it alone.
+  const next = compactWritten(w, 100, 'c1c1c1c1')
+  grow(w, ...next.head, ...next.command)
+  await w.clock.advance(CONFIG.tickMs)
+  expect(compactsOwed(w)).toEqual([next.boundary])
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
 })
 
-test('a /compact is not laid out before the band has drawn and given its ' +
-  'width', async ($, on) => {
+test('a /compact filed before the band has drawn is laid out on the next ' +
+  'receipt at the band\'s width', async ($, on) => {
   const w = world(on)
   resumed(w)
   await $.session.start({ cwd: CWD, surface: 'terminal',
@@ -3906,13 +4321,14 @@ test('a /compact is not laid out before the band has drawn and given its ' +
   const c = compactWritten(w, 100)
   grow(w, ...c.head, ...c.command)
   await w.clock.advance(CONFIG.tickMs)
-  expect(compactsStored(w)).toEqual([])
-  // The band draws: the next refresh lays it out at the band's width.
+  expect(compactsOwed(w)).toEqual([c.boundary])
+  // The band draws, then the turn ends: its receipt lays the /compact out
+  // with the turn's rows, at the band's width.
   await $.ui.mount({ plugin: 'agentree-statusline', surface: 'terminal',
     component: 'AbovePrompt', props: BAND })
-  await w.clock.advance(CONFIG.tickMs)
-  expect(await compactDrawn($, COMPACT_UUID)).toEqual(expected(
-    compactWant()))
+  await askAfter($, w)
+  expect(await closing($, ASKED_MS)).toEqual(expected(
+    await receiptWith(w, [compactWant()])))
 })
 
 /** The records Claude Code writes once a turn's answer is done: its Stop

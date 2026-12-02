@@ -31,17 +31,21 @@ An automatic compaction stays as it is, billed in the receipt of the turn it lan
 
 ## Where each is drawn
 
-| What finished      | Drawn under                                                                                                   | Keyed by                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| A subagent         | its notification's `UserMessage`: `origin` `task-notification`, `task.id`                                     | the `agentId`                                                  |
-| A typed `/compact` | its `UserMessage`: `origin` `unclassified`, text `/compact` with or without what it keeps, by its `requestId` | the boundary's timestamp, reached from its own record's `uuid` |
+| What finished      | Drawn                                                                                                                                                           | Keyed by                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| A subagent         | under its notification's `UserMessage`: `origin` `task-notification`, `task.id`                                                                                 | the `agentId`                                                                          |
+| A typed `/compact` | on the next turn's receipt, after the turn's own rows, before its tag: its closing line (`TurnDuration`), or under its answer where it has none (`underAnswer`) | the session id (`receiptCompactsKey`), in the order filed, by the boundary's timestamp |
 
-A `/compact`'s row carries no time and no duration, so it is matched by its `requestId`, the message id it is drawn as, which is the `uuid` of the `/compact`'s own record, `<command-name>/compact`.
-Claude Code writes that record just after the boundary, its summary and a caveat, stamped when the `/compact` was typed.
-Its receipt is filed under `compactKey` (the session and the boundary's timestamp), and `compactCommandKey` (the session and the record's `uuid`) leads to that key.
-A row whose `requestId` leads to no receipt draws nothing: a `/compact` still running, one never filed, or an automatic compaction, which has no `/compact` row and is billed in its turn's receipt.
+Claude Code draws a `/compact`'s own `UserMessage` row only as it is typed, twice within about 40 ms, and never again, not on a resize either.
+Its boundary lands about 10 seconds later, and its `⎿ Compacted` line passes through no `ui.render` component.
+So no place nearer the `/compact` is drawn once its figures are known, and its row goes on the receipt stamped at the end of the next turn, whose closing line Claude Code draws then.
+A `/compact` after a session's last turn stays filed under the session id, which a restart, a `--resume` or a `--continue` keep, so the first receipt after one within 31 days draws it, and with none it is drawn nowhere.
+`/clear` and `--fork-session` start a new session id, so a `/compact` before either is drawn nowhere.
 Only a `/compact` the plugin heard is filed: one whose boundary a refresh finds after the load's first whole read of the session's transcript, while `rows.compact.transcript` is true.
-A `/compact` already in the transcript at that read, or whose boundary lands with the option off, is never filed, so turning the option on files none of them, and its row draws nothing.
+A `/compact` already in the transcript at that read, or whose boundary lands with the option off, is never filed, so turning the option on files none of them.
+A receipt stamped with the option off draws none of those filed, and owes them no more.
+
+The row adds nothing to the receipt's other figures: 🎤 bills the turn alone, since the fold keeps a typed `/compact` as a compaction turn of its own and 🎤 bills the last turn that is no compaction, and 🎮, and 🧵 where it is stamped, count that compaction turn once, as they count every turn.
 
 Claude Code launches every Agent call in the background: its `ToolResult` has `status` `async_launched` and an `agentId` whether or not the call asks for the background, so every subagent ends in a task notification and none in a `ToolResult` of its own.
 A `/compact` draws no `CommandOutput`.
@@ -62,16 +66,20 @@ A run the plugin never heard is no bound: the next run's lead reaches back past 
 - **A subagent's:** on `turn.complete` with `agentId`, the run is filed at once with no lines, once per run, under `agentRunsKey` (the session and the `agentId`) by its `turnId`, so a notification of a run that is not filed yet, or never is, draws nothing rather than another run's receipt.
   Its lines are filed once its records' input tokens add up to `turn.complete`'s `usage`, polled as the main receipt polls, for up to `receiptWaitMs`; a run with no `usage` gets none, and an agent with no file is given up after `agentFileReads` reads.
   Each change to the filed runs bumps their own atom, `agentRuns`, which only the notifications read.
-- **A `/compact`'s:** on a refresh, for each `/compact (manual)` turn the fold shows with no receipt filed (`fileCompacts` in `register.tsx`), once per `/compact` the plugin heard: the load's first read of the session's transcript to its end marks every `/compact` already in it done, and a refresh with `rows.compact.transcript` false marks done every one it finds, so neither is filed then or later.
+- **A `/compact`'s:** on a refresh, for each `/compact (manual)` turn the fold shows (`fileCompacts` in `register.tsx`), once per `/compact` the plugin heard: the load's first read of the session's transcript to its end marks every `/compact` already in it done, and a refresh with `rows.compact.transcript` false marks done every one it finds, so neither is filed then or later.
   A refresh whose transcript is not its session id's, as across a `/resume`, files nothing.
-  A `/compact` raises no `turn.complete` of its own, and its boundary lands some seconds after its `UserMessage` draws.
-  None is laid out before the band has drawn and given its width; it waits for the refresh after.
-  The refresh reads the transcript's last 4 MiB for the boundary and the `/compact` record after it (`compactCommand`), then files the record's `uuid` under `compactCommandKey` and after it the receipt under `compactKey`, and only then marks it done.
-  So a filing cut short between the two leaves no receipt and is filed whole on the next refresh of the same load; a reload between them leaves it with none for good, since the new load's first read marks it done.
+  A `/compact` raises no `turn.complete` of its own, and its boundary lands some seconds after it is typed.
+  The refresh reads the transcript's last 4 MiB for the boundary and the `/compact` record after it (`compactCommand`), then files the compaction's figures under `receiptCompactsKey`, after any filed before, by the boundary's timestamp.
+  The key is kept out of the receipts' index, dropped when nothing is owed, and pruned by `pruneSessions` 31 days after it was last written, at a session start, with the keys no current version writes (`compacts` itself, and those under `compact:` and `compact-command:`).
+  Every change to it, a filing, a receipt's taking or that pruning, goes through one chain (`compactsInTurn` in `edges.ts`), so none is lost, and an entry that is not a whole `/compact` is logged once and dropped.
   A write that fails is logged once and tried again each refresh for up to `receiptWaitMs` from its first failure, then logged and given up.
   A boundary whose record is not written yet is logged once and left for the next refresh, for up to `receiptWaitMs` from its stamp, then logged and given up.
   A boundary with an answer, a prompt or another boundary before any `/compact` record, or one past those 4 MiB, is logged and given up.
-  Each filing bumps its own atom, `compacts`, which only the `/compact` rows read.
+- **A `/compact`'s row:** on the next receipt stamped in the session (`stamp` in `register.tsx`), each `/compact` filed whose boundary came before the turn's prompt (`compactsTaken`) is laid out as its row (`compactRow`), at the band's width and inset as the turn's own rows are, and joined after them (`receiptJoined`), in the order filed, while `rows.compact.transcript` is true.
+  The receipt then owes them no more, drawn or not; one typed after the turn's prompt stays for the receipt after, and a turn that stamps no receipt leaves them all for the next that does.
+  The receipt's own key is the last that stamp keeps in the receipts' index, and the answer's the last that `underAnswer` keeps, so none pushes the key drawn out under a small `starts-kept`.
+  The receipt counts as filed once its value is written, so a failure after that still lets the `/compact`s it took go.
+  Where letting them go is what fails, the next receipt draws them again: the lesser evil beside a row drawn nowhere.
 
 ## Options
 
@@ -84,12 +92,12 @@ A run the plugin never heard is no bound: the next run's lead reaches back past 
 2. **`AR2`, a subagent's figures.** Done: `agentRunRow` in `plugin/src/receipt.ts`, from a run's records to its row, with the `agent_run` row cases from the subagent sessions' agent files.
 3. **`AR3`, a subagent's receipt.** Done: filed on `turn.complete` with `agentId` (`fileAgentRun` in `register.tsx`); drawn under the notification; `rows.agent-run`; harness tests for an agent's notification, an agent continued with SendMessage, one woken by its own background work, a run not filed yet or never, and a continuation written before its run is read.
    Agent files are read one reading at a time (`agentReadings`), so a receipt's polls and a refresh never fold the same bytes twice, unless one runs past `readLimitMs`.
-4. **`AR4`, the `/compact` receipt.** Done: filed on a refresh (`fileCompacts` in `register.tsx`); drawn under the `/compact` row its `requestId` leads from; `rows.compact`; harness tests for a typed `/compact` whose record lands after its boundary, two `/compact`s each under its own row, a record not written within `receiptWaitMs`, one logged as waiting once over several refreshes, a receipt write that fails and is filed whole on the next refresh, one that keeps failing and is given up after `receiptWaitMs`, the option off and then on, a `/compact` already in the transcript at load, one filed only once the band has drawn, and an automatic compaction billed in its turn's receipt with none of its own.
+4. **`AR4`, the `/compact` receipt.** Done: filed on a refresh (`fileCompacts` in `register.tsx`); drawn on the next turn's receipt, after the turn's own rows (`stamp`, `receiptJoined`); `rows.compact`; harness tests for a typed `/compact` whose record lands after its boundary, drawn on the next turn's receipt, counted once and not on the turn after, two `/compact`s before one turn, one filed while a receipt is stamped and drawn once on the next, one filed while a receipt's take holds the chain, one whose filing runs on past `readLimitMs` filed once, a receipt whose index write fails letting its `/compact`s go, one that cannot let them go drawing them again on the next, one owed when a session ends drawn on the first receipt after it resumes, an owed entry that is not a whole `/compact`, the receipt kept under `starts-kept` 1, the keys of the receipts drawn under their own row pruned, a turn that stamps no receipt leaving them owed, a record not written within `receiptWaitMs`, one logged as waiting once over several refreshes, a filing that fails and is filed on the next refresh, one that keeps failing and is given up after `receiptWaitMs`, the option off and then on, the option turned off before the next turn, a `/compact` already in the transcript at load, one filed before the band has drawn, and an automatic compaction billed in its turn's receipt with none of its own.
 5. **`AR5`, docs and the acceptance check, live.** The docs are done: `docs/layout.md`'s receipt section draws both rows, in [A subagent's run](../../../docs/layout.md#a-subagents-run) and [A typed `/compact`](../../../docs/layout.md#a-typed-compact).
-   The live check is open: in a session here, two agents and a `/compact` each get their row where the table says, and turning each option off stamps none.
-   The log names, once per outcome of each `/compact` row, its `requestId` and the `/compact` it leads to or none (`compact receipt: row "<requestId>" is the record of …`), held against the `uuid` of the `/compact`'s record in the transcript, so the check shows the `requestId` is that `uuid`.
+   The live check is open: in a session here, two agents each get their row under their notification, a `/compact` gets its row on the receipt of the turn after it, and turning each option off stamps none.
+   The log names each `/compact` as it is filed, with its record's `uuid` (`compact receipt: the /compact at … filed for the next receipt, its record …`), and as a receipt draws it (`compact receipt: the /compact at … stamped on the receipt of …`), so the check holds the receipt it lands on against the turn after the `/compact`.
    It needs `AR3` and `AR4`.
 
 ## Files
 
-`plugin/hooks/register.tsx` (filing and drawing), `plugin/src/receipt.ts` (the rows, and a `/compact`'s record after its boundary), `plugin/hooks/transcripts.ts` (an agent's records by id, read one reading at a time), `plugin/src/claude_records.ts` (each agent record's stamp to the millisecond, and a command record's name), `plugin/types/index.d.ts` (the `compacts` atom), `plugin/src/options_spec.ts`, `plugin/defaults/config.yaml`, `plugin/plugin-tests/band.test.ts`, `docs/options.md`.
+`plugin/hooks/register.tsx` (filing and drawing), `plugin/hooks/edges.ts` (the chain every change to the owed `/compact`s goes through, and their pruning), `plugin/src/receipt.ts` (the rows, and a `/compact`'s record after its boundary), `plugin/hooks/transcripts.ts` (an agent's records by id, read one reading at a time), `plugin/src/claude_records.ts` (each agent record's stamp to the millisecond, and a command record's name), `plugin/src/options_spec.ts`, `plugin/defaults/config.yaml`, `plugin/plugin-tests/band.test.ts`, `docs/options.md`.

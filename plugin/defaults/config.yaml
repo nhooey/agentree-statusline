@@ -70,11 +70,15 @@ rows:
   # each run it finishes, its figures from its own records.  It has no
   # live row: its place is always "footer" and its live always "never".
   agent-run: {place: footer, live: never,   transcript: true}
-  # A typed /compact's receipt: one row under the /compact, its 💰 and
-  # 🧩 what the stamped receipt's 🎮 counts for the compaction, an
-  # estimate.  It has no live row: its place is always "footer" and its
-  # live always "never".  An automatic compaction is billed in its turn's
-  # receipt.
+  # A typed /compact's row, on the receipt of the next turn after it,
+  # its 💰 and 🧩 what the stamped receipt's 🎮 counts for the
+  # compaction, an estimate; a /compact after a session's last turn is
+  # drawn on the first receipt after a restart, --resume or --continue
+  # of the session within 31 days, and nowhere if none comes.  /clear
+  # and --fork-session start a new session id, so a /compact before
+  # either is drawn nowhere.  It has no live row: its place is always
+  # "footer" and its live always "never".  An automatic compaction is
+  # billed in its turn's receipt.
   compact:   {place: footer, live: never,   transcript: true}
 # How many seconds a tree row that finished, a subagent or a background
 # shell or Monitor, stays drawn where it stood, ended, its parents with

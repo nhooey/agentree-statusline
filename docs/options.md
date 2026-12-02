@@ -211,8 +211,11 @@ A `seven_day_*` window not in the table is kept in the reading and drawn nowhere
 `false` stamps none.
 It is drawn nowhere live, so its `place` is always `footer` and its `live` always `never`.
 
-`rows.compact.transcript` is `true` in the defaults: a `/compact` you type gets a receipt of its own, one dim row under the `/compact`, labelled 🤏 🏁 `/compact (manual)`, its 💰 and 🧩 what the stamped receipt's 🎮 counts for the compaction: ▴ the tokens it read, at the cache-read rate, and ▾ its summary's tokens as estimated from its length, at the output rate, 💰 marked `~` as an estimate, as 🧵 marks its own once it holds a compaction; and ⌛ how long it took.
-`false` stamps none, and a `/compact` run while it was `false`, or before the plugin loaded, gets none once it is `true`.
+`rows.compact.transcript` is `true` in the defaults: a `/compact` you type gets a row of its own on the receipt of the next turn, after that turn's own rows and before its tag line, labelled 🤏 🏁 `/compact (manual)`, its 💰 and 🧩 what the stamped receipt's 🎮 counts for the compaction: ▴ the tokens it read, at the cache-read rate, and ▾ its summary's tokens as estimated from its length, at the output rate, 💰 marked `~` as an estimate, as 🧵 marks its own once it holds a compaction; and ⌛ how long it took ([A typed `/compact`](layout.md#a-typed-compact)).
+Each `/compact` whose boundary came before a turn's prompt, and that no receipt has taken, gets its row on that turn's receipt, in the order they ran.
+A `/compact` after a session's last turn is drawn on the first receipt after a restart, a `--resume` or a `--continue` of the session within 31 days, and nowhere if none comes.
+`/clear` and `--fork-session` start a new session id, so a `/compact` before either is drawn nowhere.
+`false` stamps none, those filed before it was set too, and a `/compact` run while it was `false`, or before the plugin loaded, gets none once it is `true`.
 An automatic compaction gets no row of its own: it is billed in the receipt of the turn it landed in.
 It is drawn nowhere live, so its `place` is always `footer` and its `live` always `never`.
 

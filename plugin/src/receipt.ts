@@ -714,6 +714,107 @@ export function receiptScoped(st: Settings, fig: Dict, cols: number,
   return dim ? lines.map((l) => ({ ...l, spans: dimmed(l.spans) })) : lines;
 }
 
+/** The stamp of the prompt that opened the turn the receipt bills
+ * (receiptTurn, with each automatic compaction in its turn), "" with
+ * none. */
+export function receiptTurnTs(all: readonly Turn[]): string {
+  const [turns] = inTurns(all, []);
+  const i = receiptTurn(turns);
+  return i < 0 ? "" : turns[i].ts;
+}
+
+/** A typed /compact owed a row on a receipt: its boundary's timestamp and
+ * its compaction (compactRow lays it out). */
+export type OwedCompact = {
+  readonly boundary: string;
+  readonly compaction: Compaction;
+};
+
+/** A session's /compacts owed a row, as the store keeps them under
+ * COMPACTS_PREFIX: in the order they were filed, and when, in epoch
+ * seconds, the entry was last written. */
+export type OwedCompacts = {
+  readonly owed: readonly OwedCompact[];
+  readonly saved_at: number;
+};
+
+/** The prefix of the store keys each session's owed /compacts are kept
+ * under. */
+export const COMPACTS_PREFIX = "receipt-compacts:";
+
+/** How long a session's owed /compacts are kept after they were last
+ * written, as its other entries are: 31 days. */
+export const COMPACTS_KEEP_S = 31 * 86400;
+
+/** Whether `key` is one of the store keys no current version writes, and
+ * nothing reads: `compacts` itself, and each key under `compact:` or
+ * `compact-command:`. */
+export function unwrittenCompactKey(key: string): boolean {
+  return key === "compacts" || key.startsWith("compact:") ||
+    key.startsWith("compact-command:");
+}
+
+/** Whether `v` is a whole OwedCompact. */
+function owedCompact(v: unknown): v is OwedCompact {
+  if (!v || typeof v !== "object") return false;
+  const { boundary, compaction: c } = v as Record<string, unknown>;
+  if (typeof boundary !== "string" || !c || typeof c !== "object") {
+    return false;
+  }
+  const { label, preTokens, outTokens, secs } = c as Record<string, unknown>;
+  const num = (n: unknown) => typeof n === "number" && Number.isFinite(n);
+  return typeof label === "string" && num(preTokens) && num(outTokens) &&
+    (secs === null || num(secs));
+}
+
+/** The /compacts a store entry (OwedCompacts) holds, each whole one in its
+ * order, and how many it holds that are not whole; none of an entry of
+ * another shape, counted as one. */
+export function compactsHeld(value: unknown):
+  { owed: OwedCompact[]; dropped: number } {
+  if (value === undefined) return { owed: [], dropped: 0 };
+  const list = value && typeof value === "object"
+    ? (value as Record<string, unknown>).owed : undefined;
+  if (!Array.isArray(list)) return { owed: [], dropped: 1 };
+  const owed = list.filter(owedCompact);
+  return { owed, dropped: list.length - owed.length };
+}
+
+/** Whether an owed /compacts entry is past keeping at `now`: written more
+ * than COMPACTS_KEEP_S ago, or of no shape that says when. */
+export function compactsStale(value: unknown, now: number): boolean {
+  const at = value && typeof value === "object"
+    ? (value as Record<string, unknown>).saved_at : undefined;
+  return typeof at !== "number" || !Number.isFinite(at) ||
+    now - at > COMPACTS_KEEP_S;
+}
+
+/** `owed` split into the /compacts a receipt of the turn whose prompt was
+ * stamped `promptTs` takes, those whose boundary came before it or in the
+ * same millisecond, and the rest, left for a later receipt: a /compact
+ * typed while the turn ran waits until it ends, so its boundary comes
+ * after, and a boundary stamped with the prompt was written before it.  A
+ * stamp that does not parse takes it. */
+export function compactsTaken(owed: readonly OwedCompact[],
+  promptTs: string): [OwedCompact[], OwedCompact[]] {
+  const at = Date.parse(promptTs);
+  const before = (c: OwedCompact) => {
+    const b = Date.parse(c.boundary);
+    return Number.isNaN(at) || Number.isNaN(b) || b <= at;
+  };
+  return [owed.filter(before), owed.filter((c) => !before(c))];
+}
+
+/** A turn's receipt as receiptScoped lays it out, with `more`, the rows
+ * of the typed /compacts it takes, after the turn's own rows: before its
+ * blank row and 🔺🔖 tag line where it has them, else at its end. */
+export function receiptJoined<T extends { readonly scope: string }>(
+  lines: readonly T[], more: readonly T[]): T[] {
+  const at = lines.findIndex((l) => l.scope === "blank" || l.scope === "tag");
+  return at < 0 ? [...lines, ...more]
+    : [...lines.slice(0, at), ...more, ...lines.slice(at)];
+}
+
 /** `spans`, each drawn dim. */
 export function dimmed(spans: readonly Span[]): Span[] {
   return spans.map((s) => ({ ...s, dim: true }));

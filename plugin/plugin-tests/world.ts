@@ -45,6 +45,11 @@ export type World = {
   // Keys whose next `$.store.set` fails, once each, as a write cut short;
   // a failed set stores nothing and is not in `stored`.
   failSet: Set<string>
+  // Run as each `$.store.set` and `$.store.get` begins, where a test sets
+  // them, before the store answers: one that waits holds the call, and
+  // one that throws fails it.
+  storeCalls: { set?: (key: string, value: unknown) => Promise<void> | void;
+    get?: (key: string) => Promise<void> | void }
   // Each status document the plugin filed in `$.state`, oldest first.
   docs: Dict[]
   // Each `spending` value the plugin wrote in `$.state`, oldest first.
@@ -118,13 +123,18 @@ export function world(on: On, run: (e: Run) => Ran = () => NO_GIT_HERE,
   const store = new Map<string, unknown>()
   const stored: string[] = []
   const failSet = new Set<string>()
-  on('store.get', ($, e) => ({ value: store.get(e.key) }))
-  on('store.set', ($, e) => {
+  const storeCalls: World['storeCalls'] = {}
+  // Answered at once where no test hook is set, as a store in memory is.
+  const after = <T>(held: Promise<void> | void, answer: () => T) =>
+    held ? held.then(answer) : answer()
+  on('store.get', ($, e) => after(storeCalls.get?.(e.key),
+    () => ({ value: store.get(e.key) })))
+  on('store.set', ($, e) => after(storeCalls.set?.(e.key, e.value), () => {
     if (failSet.delete(e.key)) throw new Error('store.set failed: ' + e.key)
     store.set(e.key, e.value)
     stored.push(e.key)
     return { value: undefined }
-  })
+  }))
   on('store.delete', ($, e) => {
     store.delete(e.key)
     return { value: undefined }
@@ -307,6 +317,6 @@ export function world(on: On, run: (e: Run) => Ran = () => NO_GIT_HERE,
     ;(e.to === 'debug' ? debug : logged).push(e.text)
     return { value: undefined }
   })
-  return { files, store, stored, failSet, docs, spending, usage, debug, logged, clock, session,
+  return { files, store, stored, failSet, storeCalls, docs, spending, usage, debug, logged, clock, session,
     oauth, reads, lists, runs, made, mtimes, plugin, generation, writes }
 }

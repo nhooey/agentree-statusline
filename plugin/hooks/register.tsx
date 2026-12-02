@@ -8,15 +8,16 @@
 //                 tree's fold marks and labels take a press, and 🎮's
 //                 📦 🌿 🔀 are links (pressLine);
 //   TurnDuration  the turn's closing line: the turn's receipt, blank until
-//                 it is stamped;
+//                 it is stamped, with a row for each typed /compact run
+//                 before its prompt that no receipt has taken
+//                 (fileCompacts);
 //   AssistantMessage  under the answer of a turn Claude Code closes with
 //                 no line, the turn's receipt (underAnswer);
 //   UserMessage   under a prompt typed at the composer, its turn's tag;
 //                 a message another agent sent, folded, as that agent's
 //                 task and the message's first line; and under a
 //                 subagent's task notification, the receipt of the run
-//                 it reports on (fileAgentRun); and under a typed
-//                 /compact, its receipt (fileCompacts);
+//                 it reports on (fileAgentRun);
 //   AgentRow      Claude Code's agent panel row of each agent the band's
 //                 tree draws, hidden (agent-panel-dedupe).
 //
@@ -26,9 +27,10 @@
 // the last finished turn if the load before stopped short of it
 // (stampMissed).  Each run a subagent finishes gets a receipt of its own,
 // filed as the run ends and drawn under its task notification
-// (fileAgentRun).  A typed /compact gets one too, filed on the refresh
-// that finds its boundary and its own record, and drawn under it
-// (fileCompacts).
+// (fileAgentRun).  A typed /compact gets a row of its own, filed on the
+// refresh that finds its boundary and its own record (fileCompacts), and
+// drawn on the receipt of the next turn stamped: Claude Code draws the
+// /compact's own row once, as it is typed, before its boundary lands.
 //
 // The handlers do the reading (edges.ts and the modules it reads with) and
 // file what they read: the status document in `$.state`, so a new one
@@ -61,11 +63,13 @@ import {
   agentRunBilled, agentRunLines, agentRunRecords, agentRunRow,
   agentRunWindow, answerText,
   billedNothing, closingLine, compactCommand, compactRow, newestBilled,
-  notifiedRun, receiptScoped, rowLines,
+  notifiedRun, receiptJoined, receiptScoped, receiptTurnTs, rowLines,
   stampedOf, startTag, tagsHidden, turnKey,
-  withEngineDuration,
+  withEngineDuration, COMPACTS_PREFIX, compactsHeld, compactsTaken,
 } from '../src/receipt.ts'
-import type { AgentRunInput, TurnEnd } from '../src/receipt.ts'
+import type {
+  AgentRunInput, Compaction, OwedCompact, OwedCompacts, TurnEnd,
+} from '../src/receipt.ts'
 import type { Options, Place } from '../src/options_spec.ts'
 import { IDLE, rowsHeld, running, step } from '../src/main_turn.ts'
 import type { MainEffect, MainEvent, MainTurn } from '../src/main_turn.ts'
@@ -88,8 +92,8 @@ import {
   defaultsError, options, optionsFor, readConfig,
 } from './configuration.ts'
 import {
-  costDoc, lastFinishedMs, permissionModeOf, planNow, pruneSessions, seen,
-  statusDoc, transcriptPath, turnsNow,
+  compactsInTurn, costDoc, lastFinishedMs, permissionModeOf, planNow,
+  pruneSessions, seen, statusDoc, transcriptPath, turnsNow,
 } from './edges.ts'
 import { log } from './log.ts'
 import { instructEta } from './eta_instruction.ts'
@@ -113,10 +117,6 @@ const answered = atom(
 // the task notifications draw again then.
 const agentRunsFiled = atom(
   { plugin: 'agentree-statusline', key: 'agentRuns' } as const, 0)
-// Bumped by each typed /compact's receipt filed (fileCompacts), so only
-// the /compact rows draw again then.
-const compactsFiled = atom(
-  { plugin: 'agentree-statusline', key: 'compacts' } as const, 0)
 const clockNow = atom(
   { plugin: 'agentree-statusline', key: 'now' } as const, 0)
 // Whether the main turn holds a done turn's rows (rowsHeld), written from
@@ -715,12 +715,18 @@ function forgetSession(): void {
 
 /** Keep `key` in the store under `index`, the newest last, dropping the
  * oldest past the option starts-kept so the store stays small, and bump
- * the atom the drawings of what is kept read: `filed`, for a subagent's
- * runs `agentRuns` (agentRunsFiled), or for a typed /compact's receipt
- * `compacts` (compactsFiled). */
+ * the atom the drawings of what is kept read: `filed`, or for a
+ * subagent's runs `agentRuns` (agentRunsFiled). */
 async function remember($: $, index: string, key: string, value: unknown,
-  drawn: 'filed' | 'agentRuns' | 'compacts' = 'filed') {
+  drawn: 'filed' | 'agentRuns' = 'filed') {
   await $.store.set(key, value)
+  await indexed($, index, key, drawn)
+}
+
+/** Keeps `key`, its value written, in the store under `index` and bumps
+ * the atom `drawn`, as remember does. */
+async function indexed($: $, index: string, key: string,
+  drawn: 'filed' | 'agentRuns' = 'filed') {
   const keys = ((await $.store.get(index)) as string[] | undefined) ?? []
   const kept = [...keys.filter((k) => k !== key), key]
   for (const old of kept.splice(0, Math.max(0,
@@ -734,9 +740,6 @@ async function remember($: $, index: string, key: string, value: unknown,
       return
     case 'agentRuns':
       await update($, agentRunsFiled, (n) => n + 1)
-      return
-    case 'compacts':
-      await update($, compactsFiled, (n) => n + 1)
       return
   }
   const unknown: never = drawn
@@ -790,6 +793,46 @@ export const receiptKey = (session: string, turn: string) =>
 export const receiptOwedKey = (session: string) =>
   'receipt-owed:' + sha256Hex(session).slice(0, 32)
 
+/** Where the session's typed /compacts are kept (OwedCompacts) from when
+ * each is filed (fileCompacts) until a receipt takes it (stamp).  Kept
+ * out of the receipts' index, so no filing pushes a receipt out of it,
+ * and dropped when none is owed; pruneSessions drops one left
+ * COMPACTS_KEEP_S. */
+export const receiptCompactsKey = (session: string) =>
+  COMPACTS_PREFIX + sha256Hex(session).slice(0, 32)
+
+// The keys logged as holding an entry that is not a whole /compact, so
+// each is logged once.
+const compactsMalformed = new Set<string>()
+
+/** Changes the /compacts owed under `key` (receiptCompactsKey) to what
+ * `change` makes of them, in turn with every other change
+ * (compactsInTurn); `change` gives null to leave them as they are.  An
+ * entry that is not a whole /compact is logged once and dropped, so it
+ * never reaches a receipt.  None owed drops the key. */
+async function changeCompacts($: $, key: string,
+  change: (owed: OwedCompact[]) =>
+    Promise<OwedCompact[] | null> | OwedCompact[] | null): Promise<void> {
+  return compactsInTurn(async () => {
+    const got = await $.store.get(key)
+    const { owed, dropped } = compactsHeld(got)
+    if (dropped && !compactsMalformed.has(key)) {
+      compactsMalformed.add(key)
+      await log($, 'compact receipt: ' + quote(dropped) +
+        (dropped === 1 ? ' owed entry is' : ' owed entries are') +
+        ' not a whole /compact, dropped')
+    }
+    const next = (await change(owed)) ?? (dropped ? owed : null)
+    if (next === null) return
+    if (next.length) {
+      await $.store.set(key, { owed: next,
+        saved_at: (await $.clock.now()) / 1000 } satisfies OwedCompacts)
+    } else if (got !== undefined) {
+      await $.store.delete(key)
+    }
+  })
+}
+
 // The receipts being stamped, so two turn.completes over one turn stamp it
 // once even before the first has filed its key.
 const stamping = new Set<string>()
@@ -831,9 +874,14 @@ async function underAnswer($: $, path: string, durationMs: number,
     const end = closingLine(_recordsOf(data), durationMs)
     if (end) {
       if (!end.hidden || !end.answer) return
-      await remember($, 'receipts', answerKey(end.answer), receipt)
+      // Written under the answer before the closing line's is marked, so
+      // a write that fails leaves it drawn somewhere; and indexed last, so
+      // the closing line's never pushes it out of the index under a small
+      // starts-kept.
+      await $.store.set(answerKey(end.answer), receipt)
       await remember($, 'receipts', receiptAt(durationMs),
         { ...receipt, under: 'answer' } satisfies FiledReceipt)
+      await indexed($, 'receipts', answerKey(end.answer))
       await update($, answered, (n) => n + 1)
       await log($, 'receipt under the answer: no closing line for ' +
         durationMs + 'ms')
@@ -887,7 +935,8 @@ async function stamp($: $, durationMs: number, prompt: string,
     last = key
     await $.clock.sleep(CONFIG.receiptPollMs)
   }
-  const key = receiptKey(await $.session.id(), turnKey(got!.turns))
+  const session = await $.session.id()
+  const key = receiptKey(session, turnKey(got!.turns))
   // Taken before the store is read, so a second stamp of the turn that
   // reads it in the meantime stops here.
   if (stamping.has(key)) return false
@@ -918,21 +967,75 @@ async function stamp($: $, durationMs: number, prompt: string,
     const stamped = ROW_NAMES.filter((r) => o.rows[r].transcript)
     // The turn's subagents under 🧵, as the band's tree drew them, from
     // the same document, where rows.subagents.transcript stamps them.
-    const owedKey = receiptOwedKey(await $.session.id())
+    const owedKey = receiptOwedKey(session)
     const owed = ((await $.store.get(owedKey)) as string[] | undefined) ?? []
     const agents = o.rows.subagents.transcript
       ? stampedOf(doc as Dict | null, owed) : null
-    const rows = receiptScoped(st, fig, bandCols || 80, o.hide,
-      true, main, stamped, o.hintInset, tagsShown(o), agents)
-    await remember($, 'receipts', key, true)
-    // The agents still at work, owed a row on the first receipt after
-    // they end; with no document, what was owed stays owed.
-    if (agents) {
-      await remember($, 'receipts', owedKey,
-        stampedSplit(agents.agents).owe)
+    // The typed /compacts run before the turn's prompt (compactsTaken),
+    // a row each after the turn's own rows, in the order they were filed,
+    // laid out as those are, where rows.compact.transcript stamps them.
+    // The receipt is filed in turn with every change to them
+    // (changeCompacts), so none filed meanwhile is lost, and it takes
+    // them, drawn or not; one run after the prompt stays owed to a later
+    // receipt.
+    const compactsKey = receiptCompactsKey(session)
+    let rows: FiledReceipt['rows'] = []
+    let filedReceipt = false
+    // Why the receipt's key missed the index, where it did.
+    const unindexed: unknown[] = []
+    const drawnCompacts: string[] = []
+    try {
+      await changeCompacts($, compactsKey, async (owedCompacts) => {
+        const [taken, left] = compactsTaken(owedCompacts,
+          receiptTurnTs(got!.turns))
+        const lines = (o.rows.compact.transcript ? taken : []).map((c) => {
+          const drawn = rowLines(st, compactRow(st, c.compaction),
+            bandCols || 80, o.hide, o.hintInset)
+          if (drawn.length) drawnCompacts.push(c.boundary)
+          return drawn.map((spans) => ({ scope: 'turn', spans }))
+        })
+        rows = receiptJoined(receiptScoped(st, fig, bandCols || 80,
+          o.hide, true, main, stamped, o.hintInset, tagsShown(o), agents),
+        lines.flat())
+        await remember($, 'receipts', key, true)
+        // The agents still at work, owed a row on the first receipt after
+        // they end; with no document, what was owed stays owed.
+        if (agents) {
+          await remember($, 'receipts', owedKey,
+            stampedSplit(agents.agents).owe)
+        }
+        // Filed once its value is written, which the closing line draws,
+        // so the /compacts it takes are let go from there on.  The last key
+        // indexed, so no later one pushes it out of the index under a
+        // small starts-kept; one the index misses is drawn all the same.
+        await $.store.set(receiptAt(durationMs),
+          { rows } satisfies FiledReceipt)
+        filedReceipt = true
+        try {
+          await indexed($, 'receipts', receiptAt(durationMs))
+        } catch (err) {
+          unindexed.push(err)
+          await update($, filed, (n) => n + 1)
+        }
+        return taken.length ? left : null
+      })
+    } catch (err) {
+      if (!filedReceipt) throw err
+      // The receipt is filed with their rows, but the /compacts it took
+      // are still owed, so the next receipt draws them again: the lesser
+      // evil beside a row drawn nowhere.
+      await log($, 'compact receipt: the receipt is filed, but the ' +
+        '/compacts it took could not be let go: the next receipt draws ' +
+        'them again', err)
     }
-    await remember($, 'receipts', receiptAt(durationMs),
-      { rows } satisfies FiledReceipt)
+    for (const err of unindexed) {
+      await log($, 'receipt filed, but not kept in the receipts index, so ' +
+        'starts-kept never drops it: ' + promptShown(prompt), err)
+    }
+    for (const boundary of drawnCompacts) {
+      await log($, 'compact receipt: the /compact at ' + quote(boundary) +
+        ' stamped on the receipt of ' + promptShown(prompt))
+    }
     // Not awaited: the band's hold on the turn's rows ends with the stamp.
     void underAnswer($, got!.path, durationMs, { rows },
       (await $.clock.now()) + CONFIG.receiptWaitMs)
@@ -1114,22 +1217,6 @@ async function fileAgentRun($: $, agent: string, turn: string,
   }
 }
 
-/** The store's key for a typed /compact's receipt: its session and its
- * compaction's boundary's timestamp. */
-export const compactKey = (session: string, boundary: string) =>
-  'compact:' + sha256Hex(session + '\0' + boundary).slice(0, 32)
-
-/** The store's key that leads from a typed /compact's own record, by its
- * uuid, to its receipt's compactKey: the /compact's UserMessage row is
- * drawn as that record, its `requestId` the record's uuid. */
-export const compactCommandKey = (session: string, uuid: string) =>
-  'compact-command:' + sha256Hex(session + '\0' + uuid).slice(0, 32)
-
-/** A typed /compact's receipt as filed under compactKey: its drawn lines,
- * its boundary's timestamp and the uuid of the /compact's own record. */
-type FiledCompact = { rows: { scope: string; spans: Span[] }[];
-  boundary: string; command: string }
-
 // What the fold names a typed /compact's compaction turn.
 const MANUAL_COMPACT = '/compact (manual)'
 
@@ -1137,46 +1224,48 @@ const MANUAL_COMPACT = '/compact (manual)'
 // the /compact record after it.
 const COMPACT_TAIL = 4 * 1024 * 1024
 
-// The compactKeys this load has filed, found filed or given up on, so
-// each is looked for in the transcript once.
+// The /compacts this load has filed or given up on, each by its session
+// and its boundary's timestamp, so each is looked for in the transcript
+// once.
 const compactsDone = new Set<string>()
-// The compactKeys logged as waiting for their /compact record, so each
-// is logged once.
+// The /compacts logged as waiting for their record, so each is logged
+// once.
 const compactsWaiting = new Set<string>()
 // The session whose transcript fileCompacts has read whole once this load:
 // the /compacts in it then were run before the plugin heard them.
 let compactsHeardIn: string | null = null
-// The compactKeys whose receipt could not be written, each with when, in
+// The /compacts whose filing could not be written, each with when, in
 // epoch seconds, it first failed: tried again each refresh until
 // CONFIG.receiptWaitMs past that, then given up.
 const compactsFailing = new Map<string, number>()
 
-/** Files the receipt of each typed /compact the plugin heard, one the fold
- * shows as a `/compact (manual)` turn that was not there at this load's
- * first whole read of the session's transcript, and whose boundary landed
- * while rows.compact.transcript was true.  Every other /compact, one
- * already in the transcript at that read or one that landed with the
- * option off, is marked done and never filed, so turning the option on
- * files none of them.  A refresh whose transcript is not the session id's
- * it read first, as across a /resume, files nothing.  Each is filed under
- * compactCommandKey, by the uuid of the /compact's own record, which
- * Claude Code writes just after the boundary (compactCommand), the key of
- * its receipt, for its UserMessage row to find; then the receipt under
- * compactKey, by its boundary's timestamp; and only then marked done.  So
- * a filing cut short between the two leaves the receipt unfiled, and the
- * next refresh of the same load files both again; a reload between them
- * leaves it unfiled for good, since the load's first read marks it done.
+/** Files each typed /compact the plugin heard for the next receipt
+ * stamped (stamp) to draw a row of: one the fold shows as a
+ * `/compact (manual)` turn that was not there at this load's first whole
+ * read of the session's transcript, and whose boundary landed while
+ * rows.compact.transcript was true.  Claude Code draws the /compact's own
+ * row once, as it is typed, before its boundary lands, and draws its
+ * `⎿ Compacted` line through no component a plugin can draw under, so
+ * the row waits for the next receipt stamped in the session, whichever
+ * load stamps it: a /compact after the session's last turn is drawn on
+ * the first receipt after a restart, a `--resume` or a `--continue` of
+ * it, and nowhere if none comes.  Every other /compact, one already in the
+ * transcript at that read or one that landed with the option off, is
+ * marked done and never filed, so turning the option on files none of
+ * them.  A refresh whose transcript is not the session id's it read first,
+ * as across a /resume, files nothing.  Each is filed under
+ * receiptCompactsKey (changeCompacts), after the ones filed before it, by
+ * its boundary's timestamp, with its compaction: its label, the fold's
+ * turn's, the boundary's own `compactMetadata` and its summary's
+ * estimate, from the boundary and the /compact's own record, which Claude
+ * Code writes just after it (compactCommand).
  * A write that fails is logged once and tried again each refresh, for up
  * to CONFIG.receiptWaitMs from its first failure, then logged, marked done
  * and given up.
  * A boundary whose record is not written yet is logged once and left for
  * the next refresh, for up to CONFIG.receiptWaitMs from its stamp; one
  * with no record after it, or past the transcript's last COMPACT_TAIL
- * bytes, is logged, marked done and given up.  Its row (compactRow) is its
- * label, the fold's turn's, the boundary's own `compactMetadata` and its
- * summary's estimate, laid out as the turn's receipt is, at the band's
- * width, hint-inset columns in, dim: none is laid out before the band has
- * drawn and given its width, the /compact left for a later refresh. */
+ * bytes, is logged, marked done and given up. */
 async function fileCompacts($: $): Promise<void> {
   const o = options()
   if (o === null) return
@@ -1192,16 +1281,15 @@ async function fileCompacts($: $): Promise<void> {
   const open: { key: string; t: TurnBuild }[] = []
   for (const t of fold.tu.turns) {
     if (!t.compact || t.text !== MANUAL_COMPACT) continue
-    const key = compactKey(session, t.ts)
+    const key = session + '\0' + t.ts
     if (compactsDone.has(key)) continue
-    if (!heard || !o.rows.compact.transcript ||
-      await $.store.get(key) !== undefined) {
+    if (!heard || !o.rows.compact.transcript) {
       compactsDone.add(key)
       continue
     }
     open.push({ key, t })
   }
-  if (!open.length || !bandCols) return
+  if (!open.length) return
   const size = await fileSize($, path)
   if (size === null) return
   const from = Math.max(0, size - COMPACT_TAIL)
@@ -1209,7 +1297,7 @@ async function fileCompacts($: $): Promise<void> {
   if (from > 0) data = data.subarray(data.indexOf(10) + 1)
   const records = _recordsOf(data)
   const now = (await $.clock.now()) / 1000
-  const st = await settingsOf($, o)
+  const owedKey = receiptCompactsKey(session)
   for (const { key, t } of open) {
     const found = compactCommand(records, t.ts)
     const shown = quote(t.ts)
@@ -1234,17 +1322,22 @@ async function fileCompacts($: $): Promise<void> {
       await log($, 'no /compact receipt: ' + why + ': ' + shown)
       continue
     }
-    const rows = rowLines(st, compactRow(st, { label: t.text,
+    const compaction: Compaction = { label: t.text,
       preTokens: found.preTokens, outTokens: found.outTokens,
-      secs: found.durationMs === null ? null : found.durationMs / 1000 }),
-    bandCols, o.hide, o.hintInset)
-      .map((spans) => ({ scope: 'turn', spans }))
+      secs: found.durationMs === null ? null : found.durationMs / 1000 }
+    // Marked done before it is written, so a refresh running beside this
+    // one, one inTime let run on, passes it by; given back on a failure.
+    if (compactsDone.has(key)) continue
+    compactsDone.add(key)
+    let filed = false
     try {
-      await remember($, 'compacts', compactCommandKey(session, found.uuid),
-        key, 'compacts')
-      await remember($, 'compacts', key, { rows, boundary: t.ts,
-        command: found.uuid } satisfies FiledCompact, 'compacts')
+      await changeCompacts($, owedKey, (owed) => {
+        if (owed.some((c) => c.boundary === t.ts)) return null
+        filed = true
+        return [...owed, { boundary: t.ts, compaction }]
+      })
     } catch (err) {
+      compactsDone.delete(key)
       const first = compactsFailing.get(key)
       if (first === undefined) {
         compactsFailing.set(key, now)
@@ -1260,22 +1353,11 @@ async function fileCompacts($: $): Promise<void> {
       continue
     }
     compactsFailing.delete(key)
-    compactsDone.add(key)
-    await log($, 'compact receipt: the /compact at ' + shown + ' filed, ' +
-      'its record ' + quote(found.uuid))
+    if (!filed) continue
+    await log($, 'compact receipt: the /compact at ' + shown + ' filed ' +
+      'for the next receipt, its record ' + quote(found.uuid))
   }
 }
-
-/** Whether a UserMessage row's text is a typed /compact's: `/compact`,
- * with or without what it was told to keep. */
-function typedCompact(text: string): boolean {
-  const t = text.trim()
-  return t === '/compact' || t.startsWith('/compact ')
-}
-
-// Each /compact row's outcome logged, the receipt it leads to or none, so
-// each outcome of a row is logged once.
-const compactsMatched = new Set<string>()
 
 // The notifications logged as matched to a run, so each is logged once.
 const runsMatched = new Set<string>()
@@ -2087,51 +2169,6 @@ export const register: Register = on => {
         <Box flexDirection="column">
           {row}
           {lines.map((l, i) => line(Text, l.spans, 'agentRun' + i))}
-        </Box>
-      )
-    } finally {
-      drawEnd(draw)
-    }
-  })
-
-  // A typed /compact: under Claude Code's row, its receipt (fileCompacts),
-  // found by the row's `requestId`, the uuid of the /compact's own record.
-  // Nothing for a row whose record no receipt is filed under: a /compact
-  // still running, or one the plugin did not hear, run before it loaded or
-  // with rows.compact.transcript false.  What the row leads to, a receipt
-  // or none, is logged once for each outcome, so a live check can hold the
-  // row's `requestId` against the record's uuid.  Drawn again when the
-  // options are read (configured) and when a receipt is filed
-  // (compactsFiled).
-  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
-    const draw = drawStart('UserMessage')
-    try {
-      const row = await drawNext(draw, () => next(e))
-      if (e.props.origin.kind !== 'unclassified' ||
-        !typedCompact(e.props.text)) return row
-      await read($, configured)
-      const o = await optionsFor($)
-      if (!o?.rows.compact.transcript) return row
-      await read($, compactsFiled)
-      const session = await $.session.id()
-      const key = await $.store.get(compactCommandKey(session, e.requestId))
-      const got = typeof key === 'string'
-        ? (await $.store.get(key)) as FiledCompact | undefined : undefined
-      const noted = got
-        ? 'is the record of the /compact at ' + quote(got.boundary)
-        : 'is the record of no /compact filed'
-      if (!compactsMatched.has(e.requestId + '\0' + noted)) {
-        compactsMatched.add(e.requestId + '\0' + noted)
-        void log($, 'compact receipt: row ' + quote(e.requestId) + ' ' +
-          noted).catch(() => {})
-      }
-      const lines = got?.rows ?? []
-      if (!lines.length) return row
-      const { Box, Text } = $.ui.resolve(e)
-      return (
-        <Box flexDirection="column">
-          {row}
-          {lines.map((l, i) => line(Text, l.spans, 'compact' + i))}
         </Box>
       )
     } finally {
