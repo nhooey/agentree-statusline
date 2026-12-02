@@ -982,6 +982,40 @@ test("a fold kept while its row is drawn goes once finished-within has " +
     main: true });
 });
 
+test("an agent parked on its ETA lingers finished-within seconds after the " +
+  "ETA runs out, or after its last record where that is later", () => {
+  // Last seen 3000s ago, ETA ran out 10s ago: still drawn inside finished-within.
+  const ranOut = pruneTask("eta", "completed", 3000, "", [],
+    [NOW - 3000, 2990]);
+  const atNow = drawnAgents({ tasks: [ranOut], limits: LIMITS, now: NOW,
+    turnStart: null, linger: 120 });
+  assert.deepEqual([...atNow], ["eta"]);
+  assert.deepEqual(pruneFolds({ session: true, eta: true }, atNow),
+    { session: true, eta: true });
+  const past = drawnAgents({ tasks: [ranOut], limits: LIMITS, now: NOW + 111,
+    turnStart: null, linger: 120 });
+  assert.deepEqual([...past], []);
+
+  // Overran its ETA and finished 30s ago: lingers from last_seen, not ETA.
+  const overran = pruneTask("over", "completed", 30, "", [],
+    [NOW - 600, 300]);
+  assert.deepEqual([...drawnAgents(pruneAgents([overran]))], ["over"]);
+
+  // Failed/killed with ETA left or ∞, and completed with malformed ETA,
+  // all last seen 3000s ago: none linger.
+  const dropped = [
+    pruneTask("f-fin", "failed", 3000, "", [], [NOW - 3000, 3600]),
+    pruneTask("f-inf", "failed", 3000, "", [], [NOW - 3000, Infinity]),
+    pruneTask("k-fin", "killed", 3000, "", [], [NOW - 3000, 3600]),
+    pruneTask("k-inf", "killed", 3000, "", [], [NOW - 3000, Infinity]),
+    pruneTask("short", "completed", 3000, "", [], [NOW - 3000]),
+    pruneTask("zero", "completed", 3000, "", [], [NOW - 3000, 0]),
+    pruneTask("neg", "completed", 3000, "", [], [NOW - 3000, -10]),
+    pruneTask("nan", "completed", 3000, "", [], [NOW - 3000, NaN]),
+  ];
+  assert.deepEqual([...drawnAgents(pruneAgents(dropped))], []);
+});
+
 test("an agent hidden under a folded one keeps its fold: the tree draws " +
   "it once that opens", () => {
   const a = pruneAgents([pruneTask("p", "running", 5),

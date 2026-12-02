@@ -137,7 +137,7 @@ export const OPTIONS = {
     "type": "int",
     "minimum": 0,
     "doc-table": null,
-    "doc": "How many seconds a row of the band's tree that finished stays drawn where it stood, ended, its parents with it, before it goes: a subagent that ended, and a background shell or Monitor that closed. Counted from when it finished, its last record or the record that closed it; 0 drops it at once.",
+    "doc": "How many seconds a row of the band's tree that finished stays drawn where it stood, ended, its parents with it, before it goes: a subagent that ended, and a background shell or Monitor that closed. Counted from when it finished — its last record (or, for an agent parked on its ETA, the ETA's run-out where that is later) or the record that closed it; 0 drops it at once.",
   },
   "band-rule": {
     "type": "bool",

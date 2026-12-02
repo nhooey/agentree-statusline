@@ -625,7 +625,9 @@ function forestOf(a: TreeAgents): Forest {
     if (!liveMemo.has(id)) {
       liveMemo.set(id, false);
       const lc = lifecycleOf(byId.get(id)!, busy, a.now);
-      liveMemo.set(id, !lc.ended || lingers(lc.end, a.now, linger) ||
+      const since = lc.end === null ? lc.heldUntil
+        : lc.heldUntil === null ? lc.end : Math.max(lc.end, lc.heldUntil);
+      liveMemo.set(id, !lc.ended || lingers(since, a.now, linger) ||
         (kidsOf.get(id) ?? []).some((k) => live(k)));
     }
     return liveMemo.get(id)!;

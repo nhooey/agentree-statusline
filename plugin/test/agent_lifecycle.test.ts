@@ -23,7 +23,7 @@ import { newAgentFold, WAITING_TOOLS } from "../src/claude_records.ts";
 import type { AgentFold, Span } from "../src/claude_records.ts";
 import { strOr, ua } from "../src/agent_row.ts";
 import {
-  holdsParent, lifecycle, parseStatus, stopped,
+  etaRunOut, holdsParent, lifecycle, parseStatus, stopped,
 } from "../src/agent_lifecycle.ts";
 import { agentStart, agentUsageOf } from "../src/subagent_tasks.ts";
 
@@ -362,5 +362,32 @@ test("on a fold as the records leave one, agentStart and taskOf's start " +
       f.spanState[1] === f.spanState[0] && f.pending.size > 0 &&
       f.lastSeen !== null && f.lastSeen > f.spanState[0];
     assert.equal(got !== was, lone, why);
+  }
+});
+
+test("lifecycle's heldUntil is the ETA run-out for a completed agent and " +
+  "null otherwise; etaRunOut agrees with etaLeft", () => {
+  const r = rand(0x1c00);
+  const edgeEtas: unknown[] = [
+    null, undefined, [], [T0], [T0, 0], [T0, -10], [T0, 60], [T0, Infinity],
+    [-Infinity, Infinity], [Infinity, 60], ["bad", 60], [T0, "bad"],
+  ];
+  for (const eta of edgeEtas) {
+    const runOut = etaRunOut(eta);
+    assert.equal(runOut !== null && runOut > T0 + 30,
+      oldEtaLeft(eta, T0 + 30), JSON.stringify(eta));
+  }
+  for (let i = 0; i < N; i++) {
+    const raw = r.pick(STATUSES);
+    const s = parseStatus(raw);
+    const now = T0 + r.int(-60, 60);
+    const usage = randomUsage(r, now);
+    const lc = lifecycle(s, usage, r.int(0, 1) === 1, now);
+    const eta = ua(usage, "eta");
+    const runOut = etaRunOut(eta);
+    const expected = s.kind === "completed" ? runOut : null;
+    assert.equal(lc.heldUntil, expected, JSON.stringify({ raw, eta }));
+    assert.equal(runOut !== null && runOut > now,
+      oldEtaLeft(eta, now), JSON.stringify({ eta, now }));
   }
 });
