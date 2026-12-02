@@ -75,7 +75,7 @@ The band's and the receipt's rows count too, so `agent.state.rate` blanks 🛫 o
 | Part | Values |
 |---|---|
 | scope | `account`, `turn`, `main`, `session`, `agent`, and `tag` for the turn tag lines, 🔻🔖 and 🔺🔖 |
-| group | `plan` (🔋 🪫, and on the 💳 row 🦊 `fable` and the other weekly windows, 🎼 `opus`, 🎭 `sonnet`, 🍳 `omelette`, 🔌 `oauth_apps` and 🤝 `cowork`), `cost` (💰, and `spend`, the credit paying for it after it), `tokens` (🧩 🎯), `context` (🧠), `time` (⌛ ⛳ 🤖 🔧 🚦), `work` (💾), `state` (model, 🛫, and on agent rows the 👶🏻 🤏 💻 📡 📨 counts), `chat` (the activity, and the progress update and 🎤's prompt in the band's tree), `workspace` (🌿), `clock` (📅 🕐), `name` (the name and the kind) |
+| group | `plan` (🔋 🪫, and on the 💳 row 🦊 `fable` and the other weekly windows, 🎼 `opus`, 🎭 `sonnet`, 🍳 `omelette`, 🔌 `oauth_apps` and 🤝 `cowork`), `credits` (on the 💳 row, ⛅ `cloud`, 🎁 `promo`, 💵 `prepaid`, 💸 `extra` and 🎫 `passes`), `cost` (💰, and `spend`, the credit paying for it after it), `tokens` (🧩 🎯), `context` (🧠), `time` (⌛ ⛳ 🤖 🔧 🚦), `work` (💾), `state` (model, 🛫, and on agent rows the 👶🏻 🤏 💻 📡 📨 counts), `chat` (the activity, and the progress update and 🎤's prompt in the band's tree), `workspace` (🌿), `clock` (📅 🕐), `name` (the name and the kind) |
 
 On an agent row:
 
@@ -235,16 +235,40 @@ The log's `config options:` line lists every option a layer above the defaults g
 
 ### The credits
 
-The plugin draws the account's dollar credits on the 💳 row, after 🪫, each as its glyph, what is left and 🔜 the time to its expiry: `⛅ $4.4 🔜 15h  🎁 $200 🔜 9.6d`.
+The plugin draws the account's dollar credits on the 💳 row, after the plan's windows, each as its glyph, what is left and 🔜 the time to its expiry: `⛅ $4.4 🔜 15h  🎁 $200 🔜 9.6d`.
+[The rows](layout.md#the-rows) shows each credit as drawn.
 `credits` says which and how:
 
-| Field | Value | Effect |
-|---|---|---|
-| `place` | `account` or `none` | Draw them on the 💳 row, or not at all. |
-| `show` | a list of conditions for each of `cloud` ⛅, `promo` 🎁, `prepaid` 💵, `extra` 💸 and `passes` 🎫 | A credit is drawn when any one condition in its list holds. An empty list never draws it. |
-| `amber`, `red` | a list of conditions | A credit's figure is amber when one of `amber`'s holds, and red when one of `red`'s does. Red wins. |
-| `original` | `true` or `false` | Draw each original amount after the figure: `⛅ $4.4/250`. |
-| `command` | a program's path, or `null` | A program that prints `{"schema_version": 1, "credits": [...]}`, as [the reading's `credits`](usage-sources.md#writing-a-custom-command) has them, run every 5 minutes for the Console's credits. |
+| Field | Value | Default | Effect |
+|---|---|---|---|
+| `place` | `account` or `none` | `account` | Draw them on the 💳 row, or not at all. |
+| `show` | a list of conditions for each of `cloud` ⛅, `promo` 🎁, `prepaid` 💵, `extra` 💸 and `passes` 🎫 | below | A credit is drawn when any one condition in its list holds. An empty list never draws it. |
+| `amber`, `red` | a list of conditions | below | A credit's figure is amber when one of `amber`'s holds, and red when one of `red`'s does. Red wins. |
+| `original` | `true` or `false` | `false` | Draw each original amount after the figure: `⛅ $4.4/250`. |
+| `command` | a program's path, or `null` | `null` | A program that prints `{"schema_version": 1, "credits": [...]}`, as [the reading's `credits`](usage-sources.md#writing-a-custom-command) has them, run every 5 minutes for the Console's credits: 🎁, 💵 and 🎫 come from it alone. |
+
+The defaults file holds:
+
+```yaml
+credits:
+  place: account
+  show:
+    cloud:   [{field: balance, op: ">", value: 0, unit: usd}]
+    promo:   [{field: balance, op: ">", value: 0, unit: usd}]
+    prepaid: [{field: balance, op: "<=", value: 20, unit: usd},
+              {field: expiry, op: "<", value: 7, unit: days}]
+    extra:   [{field: spent, op: ">", value: 0, unit: usd}]
+    passes:  []
+  amber: [{field: expiry, op: "<", value: 7, unit: days},
+          {field: balance, op: "<", value: 20, unit: percent}]
+  red:   [{field: expiry, op: "<", value: 1, unit: days},
+          {field: balance, op: "=", value: 0, unit: usd}]
+  original: false
+  command: null
+```
+
+So ⛅ and 🎁 are drawn while they have a balance, 💵 once it is down to $20 or expires within 7 days, 💸 once extra usage has spent something this month, and 🎫 never.
+A file that sets `credits: {show: {cloud: []}}` takes ⛅ off the row and keeps the other four lists.
 
 A condition is one mapping of `field`, `op`, `value` and `unit`:
 
@@ -262,7 +286,8 @@ A condition is one mapping of `field`, `op`, `value` and `unit`:
 A condition whose figure a credit doesn't have doesn't hold, and an expired credit is never drawn.
 To draw a credit always, give it `{field: balance, op: ">=", value: 0, unit: usd}`.
 A list with a condition that is not of this shape is skipped whole, with a warning naming it.
-On a narrow terminal the credits leave the row before 📅 and 🕐.
+`hide` takes a credit off the row too: `account.credits` hides them all, `account.credits.promo` 🎁 alone.
+On a narrow terminal the credits leave the row whole, every one at once, after 🎨, 🔀 and 📁 and before 📅 and 🕐 ([The rows](layout.md#the-rows)).
 
 ## Environment variables
 

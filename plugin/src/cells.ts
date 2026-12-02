@@ -661,17 +661,18 @@ export function trimLast(pieces: readonly Piece[]): Piece[] {
 }
 
 /** 💳 account, then `windows` in groups, each led by its 🔜 reset
- * (planPieces), then 📅 and 🕐 at the end, which leave first on a narrow
- * terminal.  With `stale`, how long ago the reading was taken, each share
- * is followed by 🧊 and that: the footer's tail draws in one style, so the
- * mark is in the text. */
+ * (planPieces), then the `credits`, then 📅 and 🕐 at the end.  On a
+ * narrow terminal, of these the credits leave first, together and whole,
+ * then 📅, then 🕐, then the 🔜s (band.ts ACCOUNT_SHED).  With `stale`, how long ago the reading was
+ * taken, each share is followed by 🧊 and that: the footer's tail draws in
+ * one style, so the mark is in the text. */
 export function accountLabel(st: Settings, windows: readonly PlanWindow[],
   date: string, time: string, stale: string | null = null,
   credits: readonly { kind: string; spans: readonly Span[] }[] = []):
   Piece[] {
   const plan = trimLast(planPieces(st, windows, stale));
-  // The credits after the windows, each leaving before 📅 and 🕐 on a
-  // narrow terminal.
+  // The credits after the windows, leaving together, whole, before 📅 and
+  // 🕐 on a narrow terminal (band.ts ACCOUNT_SHED).
   const owed: Piece[] = credits.map((c) => ({ path: "credits." + c.kind,
     spans: [span("  "), ...c.spans], drop: 1 }));
   // 📅 and 🕐 last, at the right end of the footer.

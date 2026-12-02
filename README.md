@@ -41,7 +41,7 @@ Read these three first:
 | 🧵 | the mark, its state, 📨 with the messages waiting for its next turn, `main` and the first line of its latest text | the main thread alone | above the prompt, under 🎮 |
 | subagents | each one's head, name and the first line of its latest text | each subagent alone | above the prompt, under the thread that started it; between turns, those running or paused |
 | 🎤 | the mark, its state and the prompt typed last | the turn | above the prompt, under 🧵, first, while a turn runs |
-| 💳 | 📁 Directory · 🎨 Style · 💳 Account · 🔋 🪫 🦊 Windows · 🔜 Resets · 📅 Date · 🕐 Clock | the account and where the session works | under the footer line |
+| 💳 | 📁 Directory · 🎨 Style · 💳 Account · 🔋 🪫 🦊 Windows · 🔜 Resets · ⛅ 🎁 💵 💸 🎫 [Credits](docs/layout.md#the-rows) · 📅 Date · 🕐 Clock | the account and where the session works | under the footer line |
 
 Each row's place is `rows` in the [configuration files](docs/options.md#configuration-files); see [Layout](docs/layout.md#the-rows).
 
@@ -201,6 +201,19 @@ Where a glyph means something different on one readout, the table says so.
 * **Every other row's are estimates.**
   The program prices the row's requests and divides by a dollars-per-percent rate calibrated from this machine's history.
   See [Accounting](docs/accounting.md).
+
+### Credits
+
+| Glyph | Name | Meaning | Rows | Subagent | Receipt |
+|---|---|---|:-:|:-:|:-:|
+| ⛅ | Cloud | the cloud session credit Claude Code on the web spends: on the 💳 row, what is left and 🔜 its expiry; after 💰, what a web session has paid from it | ✓ | ✓ | |
+| 🎁 | Promotional | a Claude Console promotional credit, from `credits.command`: on the 💳 row, what is left and 🔜 its expiry; after 💰, what an API key has paid from it | ✓ | ✓ | |
+| 💵 | Prepaid | the Claude Console prepaid balance, from `credits.command`: on the 💳 row once it is down to $20 or expires within 7 days; after 💰, what an API key has paid from it once the promotional credits are spent | ✓ | ✓ | |
+| 💸 | Extra usage | extra usage, while it is on: on the 💳 row once it has spent something this month, what is left of the month's cap; after 💰, what it has paid once a plan window is at 100٪ | ✓ | ✓ | |
+| 🎫 | Guest passes | Claude Code guest passes, from `credits.command`: on the 💳 row only where `credits.show` asks for them | ✓ | | |
+
+* **On the 💳 row they are the account's own balances,** read every 5 minutes; [Options](docs/options.md#the-credits) says which are drawn and when they turn amber or red.
+* **After 💰 is the one paying now,** blank while the plan pays; see [Column by column](docs/layout.md#column-by-column).
 
 ### Background tasks
 

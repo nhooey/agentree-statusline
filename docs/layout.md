@@ -71,7 +71,7 @@ Where each is drawn and when are the option `rows` in the [configuration files](
 
 | Row | Scope | Place | Drawn |
 |---|---|---|---|
-| 💳 | the account: the plan's two windows and the Fable window, and where the session works but for what 🎮's label has, all on the label | under the footer line | always |
+| 💳 | the account: the plan's two windows and the Fable window, its dollar credits, and where the session works but for what 🎮's label has, all on the label | under the footer line | always |
 | 🎮 `session` | the session: the main thread and every agent, summed; on its label, its name and where it works | above the prompt, the tree's root | always |
 | 🧵 `agent` | the main thread alone, before any agent's figures are added | above the prompt, under 🎮 | always |
 | `subagents` | each subagent alone | above the prompt, under the thread that started it | always; between turns, those running or paused |
@@ -99,7 +99,26 @@ A reading 10 minutes old or more has each share followed by 🧊 and its age, `�
 A window kept from an older reading beside a fresh one, as the plugin keeps 🦊 beside Claude Code's own week (see [Usage sources](usage-sources.md#the-plans-windows-under-the-plugin)), is marked by its own age alone: `🪫 87٪ 🦊 6٪ 🧊11m`.
 It draws nothing in the columns: its figures are the plan's own, read from the configured [usage source](usage-sources.md), and can include use from other machines, the web and the phone.
 Both shares take three digits, so 🪫 reads `87٪` as 🔋 does, and so does each window after it.
-Too wide for its row, it sheds 🎨, then 🔀, then 📁, then 📅, then 🕐, then the windows' 🔜, and only then is cut with `…`; the windows themselves are never shed.
+After the windows, two blanks apart, come the account's dollar credits that the option [`credits`](options.md#the-credits) draws, described below.
+Too wide for its row, it sheds 🎨, then 🔀, then 📁, then the credits, every one at once, then 📅, then 🕐, then the windows' 🔜, and only then is cut with `…`; each leaves whole, so the row never draws a credit in part, and the windows themselves are never shed.
+Under `account-place: tail` the account is [the footer's tail](#the-footers-tail) instead, plain text that sheds nothing and that Claude Code cuts itself.
+
+**The credits on the 💳 row** are each its glyph, what is left and 🔜 the time to its expiry, in the order the [reading](usage-sources.md#the-accounts-credits) lists them: `💳 🔜 6.7m 🔋  15٪  🔜 1.9d 🪫  87٪  ⛅ $4.4 🔜 15h  🎁 $200 🔜 9.6d    📅 2026-08-16  🕐 02:23:20`.
+
+| Glyph | Credit | `kind` | Read from | Drawn as | Drawn, as the plugin ships, when |
+|---|---|---|---|---|---|
+| ⛅ | the cloud session credit, which Claude Code on the web spends | `cloud` | the account's usage endpoint | `⛅ $4.4 🔜 15h` | its balance is over $0 |
+| 🎁 | a Claude Console promotional credit | `promo` | `credits.command` | `🎁 $200 🔜 9.6d` | its balance is over $0 |
+| 💵 | the Claude Console prepaid balance | `prepaid` | `credits.command` | `💵 $12.0`, and `💵 $12.0 🔜 3d` while amber or red | its balance is $20 or less, or it expires within 7 days |
+| 💸 | extra usage, while it is on and has a monthly cap | `extra` | the account's usage endpoint | `💸 $12.0`, what is left of the month's cap | it has spent over $0 |
+| 🎫 | Claude Code guest passes | `passes` | `credits.command` | `🎫 2`, a count | never |
+
+- **The figure** is what is left in dollars, at most four characters after the `$`: one decimal under $100, whole dollars from $100, and thousands with a `k` from $999.50 (`$4.4`, `$45.7`, `$200`, `$1.2k`); the guest passes' is a count.
+  With `credits.original` it is followed by the original amount: `⛅ $4.4/250`, `🎫 2/3`.
+- **🔜** follows a credit that has an expiry; the usage endpoint gives extra usage none, so its 💸 has no 🔜.
+  A prepaid balance's 🔜 is drawn only while its figure is amber or red, so a balance that lasts a year doesn't carry its year.
+- **The colour** is the figure's alone: amber when one of `credits.amber`'s conditions holds (as the plugin ships, it expires within 7 days or has under 20 percent of its original amount left), red when one of `credits.red`'s does (it expires within a day or has $0 left), red winning; otherwise the text's own colour.
+- **An expired credit** is never drawn, and a credit no reading gives is not drawn.
 
 No row takes a press: each is plain text, above the prompt, under the footer line and in the receipt.
 
@@ -256,7 +275,8 @@ Not every scope fills every column: the model and 🛫 are a thread's state, so 
   A Claude Code on the web session is paid for by ⛅ the cloud session credit; an API key (`ANTHROPIC_API_KEY`) by 🎁 a promotional credit while one has a balance, then 💵 the prepaid balance; a plan login, once a window is at 100% and extra usage is on, by 💸 extra usage.
   Each row bills its own records from the moment that credit began paying, so a turn that crossed into it shows the part after the crossing; extra usage, and the prepaid balance after a promotional credit, are counted from the first reading that found them paying, a start the plugin keeps through a `/reload-plugins`, a restart and a `--resume`, for 31 days after it last changed.
   The 🎤, 🧵, 🎮 and agent rows draw it; the 🎮 row draws the fall in the credit's balance instead once a reading from before the session began and a later one bracket it.
-  The plugin alone draws it, and only for the pool paying now.
+  The plugin alone draws it, and only for the pool paying now; the receipt's rows leave it blank.
+  The credits' balances are on [the 💳 row](#the-rows).
 - **🧠**: on the 🧵 row, `🧠115k  11٪`, the main thread's context size and its share of the model's window; agents are left out, since this is the number that decides when *this* window needs compacting.
   On the 🎤 row, `🧠-42k  -4٪`, how much the context grew in the turn, in tokens and in points of the window, signed: a compaction shrinks it.
   A size read from an estimate is marked `~`.
@@ -405,7 +425,7 @@ One path means the same on the plugin's rows, the receipt and the subagent rows,
 | Part | Values |
 |---|---|
 | scope | `account`, `turn`, `main` (the 🧵 row), `session`, `agent`, and `tag` for the turn tag lines' 🔋 and 🪫 (`tag.plan.five_hour`, `tag.plan.week`; [The turn tags](#the-turn-tags)) |
-| group | `plan` (🔋 🪫 🔜, and on the 💳 row 🦊 `fable`, 🎼 `opus`, 🎭 `sonnet`, 🍳 `omelette`, 🔌 `oauth_apps` and 🤝 `cowork`), `cost` (💰, and `spend`, the credit paying for it after it), `tokens` (🧩 🎯), `context` (🧠), `time` (⌛ ⛳ 🤖 🔧 🚦), `work` (💾), `state` (model, 🛫; on agent rows also `kids`, `compact`, `shells`, `monitors`, `inbox`: 👶🏻 🤏 💻 📡 📨; on the 🧵 row `inbox`), `chat` (`doing`, on agent rows; `progress`, the latest text in the tree, on 🧵 and agent rows; `prompt`, the prompt typed last, on the tree's 🎤 row), `workspace` (📦 🌿 📁 🔀 🎨, and `name`, 🎮's session name), `clock` (📅 🕐), `name` (`label`, `kind`, `tag`: the row's name, an agent's kind, the turn's tag lines) |
+| group | `plan` (🔋 🪫 🔜, and on the 💳 row 🦊 `fable`, 🎼 `opus`, 🎭 `sonnet`, 🍳 `omelette`, 🔌 `oauth_apps` and 🤝 `cowork`), `credits` (on the 💳 row, ⛅ `cloud`, 🎁 `promo`, 💵 `prepaid`, 💸 `extra` and 🎫 `passes`), `cost` (💰, and `spend`, the credit paying for it after it), `tokens` (🧩 🎯), `context` (🧠), `time` (⌛ ⛳ 🤖 🔧 🚦), `work` (💾), `state` (model, 🛫; on agent rows also `kids`, `compact`, `shells`, `monitors`, `inbox`: 👶🏻 🤏 💻 📡 📨; on the 🧵 row `inbox`), `chat` (`doing`, on agent rows; `progress`, the latest text in the tree, on 🧵 and agent rows; `prompt`, the prompt typed last, on the tree's 🎤 row), `workspace` (📦 🌿 📁 🔀 🎨, and `name`, 🎮's session name), `clock` (📅 🕐), `name` (`label`, `kind`, `tag`: the row's name, an agent's kind, the turn's tag lines) |
 
 ```
 --hide account                  the 💳 row
@@ -414,6 +434,8 @@ One path means the same on the plugin's rows, the receipt and the subagent rows,
 --hide account.workspace        📦 🌿 📁 🔀 🎨 on the 💳 row
 --hide account.plan.fable       🦊 on the 💳 row, and its 🔜 where no window shares it
 --hide account.plan.opus        🎼 likewise, where weekly-windows turns it on
+--hide account.credits          ⛅ 🎁 💵 💸 🎫 on the 💳 row
+--hide account.credits.promo    🎁 on the 💳 row
 --hide session.workspace.name   the session's name on 🎮
 --hide '*.state.rate'           🛫 everywhere
 --hide '*.chat.progress'        every thread's latest text in the tree
@@ -755,7 +777,7 @@ Hue says *what* a figure is; brightness says *whether it is worth looking at*.
 
 **Hue is identity and never changes with the value.**
 Each quantity keeps its colour on every row: 🔋 is always green, 🪫 always red and 🦊 always the model's purple, whatever their figures say; on 💳, 🎼 is teal, 🎭 pink, 🍳 mint, 🔌 periwinkle and 🤝 cream.
-The one exception is 🎯 (below).
+The exceptions are 🎯 (below) and the credits' figures on 💳, which are amber or red when the option `credits`'s conditions say ([The rows](#the-rows)).
 
 **Brightness is the unit.**
 A figure written with a unit takes its shade from that unit, in levels of its own hue, so 841k and 8.4M, or 3h and 3d, do not look alike in the same four columns.
