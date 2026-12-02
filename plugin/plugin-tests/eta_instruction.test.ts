@@ -20,6 +20,14 @@ import { CWD, world } from './world.ts'
 import type { World } from './world.ts'
 
 const TEXT = 'For a task over about a minute, the fixture instruction.\n'
+/** An `agent.spawn` input as the engine requires it, with `prompt` and
+ * whatever else the test is about. */
+const spawn = (input: { prompt: string; subagentType?: string }) => ({
+  tool_use_id: 'toolu_1', description: 'Task', subagentType: 'general-purpose',
+  provider: { plugin: 'engine', tier: 'core' as const },
+  parentModel: 'claude-sonnet-5-5', background: false, fork: false, ...input,
+})
+
 const BENEATH = 'context from a hook beneath'
 const PROJECTS = '/claude/projects/' + CWD.replaceAll('/', '-')
 
@@ -145,14 +153,14 @@ test('behind a plugin that passes SubagentStart by, a spawned subagent ' +
   'gets the instruction at the end of its prompt', { plugins: [SEC_DEFAULT] },
 async ($, on) => {
   const { seen } = engine(on, 's-spawn')
-  await $.agent.spawn({ prompt: 'Read README.md.' })
+  await $.agent.spawn(spawn({ prompt: 'Read README.md.' }))
   expect(seen.prompts).toEqual(['Read README.md.\n\n' + TEXT.trim()])
 })
 
 test('where SubagentStart reaches the plugin, the subagent gets the ' +
   'instruction once, in its prompt', async ($, on) => {
   const { seen } = engine(on, 's-spawn-reached')
-  await $.agent.spawn({ prompt: 'Read README.md.' })
+  await $.agent.spawn(spawn({ prompt: 'Read README.md.' }))
   const start = await $.classic.SubagentStart({ agent_id: 'a1',
     agent_type: 'general-purpose' })
   expect(seen.prompts).toEqual(['Read README.md.\n\n' + TEXT.trim()])
@@ -162,7 +170,8 @@ test('where SubagentStart reaches the plugin, the subagent gets the ' +
 test('a fork, which starts from its parent\'s conversation, and a prompt ' +
   'that holds the instruction are left as they are', async ($, on) => {
   const { seen } = engine(on, 's-fork')
-  await $.agent.spawn({ prompt: 'Try the other fix.', subagentType: 'fork' })
-  await $.agent.spawn({ prompt: 'Brief.\n\n' + TEXT })
+  await $.agent.spawn(spawn({ prompt: 'Try the other fix.',
+    subagentType: 'fork' }))
+  await $.agent.spawn(spawn({ prompt: 'Brief.\n\n' + TEXT }))
   expect(seen.prompts).toEqual(['Try the other fix.', 'Brief.\n\n' + TEXT])
 })
