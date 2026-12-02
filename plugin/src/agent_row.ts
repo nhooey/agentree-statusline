@@ -11,8 +11,7 @@
 // some fields, reads as one with the defaults.
 import {
   E_GIT_OK, E_MODE_MONITOR, E_MODE_SHELL, E_PHASE_END, E_PHASE_PAUSE,
-  E_PHASE_RUN, E_TOOL, E_WAIT, E_WORK, MAG_SHARE_AGENT, QUIET_S,
-  QUIET_WARN_S,
+  E_PHASE_RUN, E_WORK, MAG_SHARE_AGENT, QUIET_S, QUIET_WARN_S,
 } from "./spec.ts";
 import { durFmt, grade, padVal, seg, visWidth } from "./formatting.ts";
 import type { Settings } from "./formatting.ts";
@@ -22,11 +21,11 @@ import { isDict, pyGet, pyOr, pyTruthy } from "./py.ts";
 import type { Dict } from "./py.ts";
 import { firstMax, firstMin, toFloat, valueText } from "./exact.ts";
 import {
-  WAITING_TOOLS, etaFinish, parseEtaReport, squash,
+  etaFinish, parseEtaReport, squash,
 } from "./claude_records.ts";
 import type { EtaReport } from "./claude_records.ts";
 import {
-  holdsParent, lifecycle, parseStatus, stopped,
+  agentThreadMode, holdsParent, lifecycle, parseStatus, stopped,
 } from "./agent_lifecycle.ts";
 import type { Lifecycle, TaskStatus } from "./agent_lifecycle.ts";
 import type { Limits } from "./claude_sources.ts";
@@ -158,15 +157,8 @@ export function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
   task: unknown = null): number | null {
   switch (s.kind) {
     case "running": {
-      const pending = uaList(usage, "pending");
-      const starts: unknown[] = lc.mode === E_WAIT
-        ? pending.filter((p) => WAITING_TOOLS.has(p[1])).map((p) => p[0])
-        : lc.mode === E_TOOL
-        ? pending.filter((p) => !WAITING_TOOLS.has(p[1])).map((p) => p[0])
-        : lc.mode === E_WORK ? [ua(usage, "last_seen")] : [];
-      const got = starts.filter((t): t is number => t !== null &&
-        t !== undefined);
-      return got.length ? firstMin(got) : null;
+      const m = agentThreadMode(usage);
+      return m.kind === "none" ? null : m.since;
     }
     case "pending":
       return msToS(pyGet(pyOr(task, {}), "startTime"));

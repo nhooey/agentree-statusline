@@ -26,8 +26,9 @@ import {
   E_PHASE_END, E_PHASE_PAUSE, E_PHASE_RUN, E_TOOL, E_WAIT, E_WORK,
 } from "./spec.ts";
 import { pyGet, pyTruthy } from "./py.ts";
-import { charSlice, valueText } from "./exact.ts";
+import { charSlice, firstMin, valueText } from "./exact.ts";
 import { WAITING_TOOLS } from "./claude_records.ts";
+import type { ThreadMode } from "./claude_records.ts";
 
 /** The statuses the renderer knows: `$.agent.list()`'s AgentStatus, an
  * idle teammate read as completed (taskStatus). */
@@ -85,7 +86,7 @@ export function lifecycle(s: TaskStatus, usage: unknown, waitingOn: boolean,
   const apiError = pyTruthy(pyGet(usage, "api_error", false));
   switch (s.kind) {
     case "running":
-      return at(E_PHASE_RUN, runMode(usage), true, false);
+      return at(E_PHASE_RUN, modeMark(agentThreadMode(usage)), true, false);
     case "pending":
       return at(E_PHASE_PAUSE, E_MODE_QUEUED, false, false);
     case "waiting":
@@ -116,13 +117,42 @@ function usageList(usage: unknown, k: string): readonly any[] {
   return pyTruthy(v) ? (v as readonly any[]) : [];
 }
 
-/** A running agent's mode: on a call that waits, on another tool, else
- * answering; none with no ETA, whose transcript is not read. */
-function runMode(usage: unknown): string {
-  if (pyGet(usage, "eta") === null) return "";
-  const names = usageList(usage, "pending").map((p) => p[1]);
-  return names.some((n) => WAITING_TOOLS.has(n)) ? E_WAIT
-    : names.length ? E_TOOL : E_WORK;
+/** Earliest numeric timestamp among `entries` (`[epoch, toolName]`), or
+ * null where none is stamped. */
+function minStamp(entries: readonly any[]): number | null {
+  const stamps = entries.map((p) => p[0])
+    .filter((t): t is number => typeof t === "number");
+  return stamps.length ? firstMin(stamps) : null;
+}
+
+/** What a running agent is doing and when it entered that state, from its
+ * `usage`: a call in WAITING_TOOLS before any other pending tool, else
+ * answering, or none with no ETA (whose transcript is not read). */
+export function agentThreadMode(usage: unknown): ThreadMode {
+  if (pyGet(usage, "eta") === null) return { kind: "none" };
+  const pending = usageList(usage, "pending");
+  const waits = pending.filter((p) => WAITING_TOOLS.has(p[1]));
+  if (waits.length) return { kind: "wait", since: minStamp(waits) };
+  if (pending.length) return { kind: "tool", since: minStamp(pending) };
+  const ls = pyGet(usage, "last_seen");
+  return { kind: "work", since: typeof ls === "number" ? ls : null };
+}
+
+/** The Doing glyph of `m`, "" for none. */
+function modeMark(m: ThreadMode): string {
+  switch (m.kind) {
+    case "wait":
+    case "idle":
+      return E_WAIT;
+    case "tool":
+      return E_TOOL;
+    case "work":
+      return E_WORK;
+    case "none":
+      return "";
+  }
+  const unreachable: never = m;
+  return unreachable;
 }
 
 /** A parked agent's mode: on its agents, else its shell, else its

@@ -217,6 +217,27 @@ export const EMPTY_TRANSCRIPT: Transcript = transcript({
   user_text: "", asst_ts: "", asst_text: "", busy_s: 0.0, start_s: 0.0,
 });
 
+/** What a thread is doing and when it entered that state (null where an
+ * agent's pending call or transcript carries no stamp): waiting on a
+ * WAITING_TOOLS call, running another tool, idle on the main thread,
+ * answering, or none (an offline read, or an agent with no transcript). */
+export type ThreadMode =
+  | { readonly kind: "wait"; readonly since: number | null }
+  | { readonly kind: "tool"; readonly since: number | null }
+  | { readonly kind: "idle"; readonly since: number }
+  | { readonly kind: "work"; readonly since: number | null }
+  | { readonly kind: "none" };
+
+/** What the main thread is doing from `tr`: a wait ranks before a tool
+ * call, as on subagents, then idle, then answering, else none. */
+export function threadMode(tr: Transcript): ThreadMode {
+  if (tr.wait_at) return { kind: "wait", since: tr.wait_at };
+  if (tr.tool_at) return { kind: "tool", since: tr.tool_at };
+  if (tr.idle_at) return { kind: "idle", since: tr.idle_at };
+  if (tr.last_seen) return { kind: "work", since: tr.last_seen };
+  return { kind: "none" };
+}
+
 export interface Git {
   readonly in_git: boolean;
   readonly branch: string;
