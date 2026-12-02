@@ -131,7 +131,7 @@ export function projectFiles(projectsDir: string): string[] {
 
 /** os.path.getmtime: the mtime as a float of seconds, built from the
  * nanosecond stamp, or null where it cannot be read. */
-export function _mtime(path: string): number | null {
+function _mtime(path: string): number | null {
   try {
     const ns = fs.statSync(path, { bigint: true }).mtimeNs;
     const s = ns / 1000000000n, rem = ns % 1000000000n;
@@ -144,7 +144,7 @@ export function _mtime(path: string): number | null {
 }
 
 /** A digest of the COST_TAIL_BYTES before `off`, or null past the end. */
-export function _tailDigest(fd: number, off: unknown): string | null {
+function _tailDigest(fd: number, off: unknown): string | null {
   if (typeof off !== "number" || !Number.isInteger(off) || off < 0) {
     return null;
   }
@@ -202,7 +202,7 @@ type Kept = CostKept;
  *
  * The one file state_spec.ts's window-costs kind names, which the plugin
  * reads and writes too, in `_windowCostsText`'s bytes. */
-export class _CostCache {
+class _CostCache {
   readonly path: string;
   kept: Record<string, Kept> = {};
   keep: Record<string, Kept> = {};
@@ -321,7 +321,7 @@ export function calibrationCachePath(snap: Snapshot, env: CalibEnv): string {
  * null `ttl`) AND measured over these windows, with the readings it was
  * taken with.  A dict with no "windows" is a planted fixture, returned as
  * it is. */
-export function _readCalibCache(windows: string, snap: Snapshot,
+function _readCalibCache(windows: string, snap: Snapshot,
   env: CalibEnv, ttl: number | null = CALIB_TTL): Dict | null {
   const path = calibrationCachePath(snap, env);
   let d: unknown;
@@ -344,7 +344,7 @@ export function _readCalibCache(windows: string, snap: Snapshot,
 
 /** _readPrevCalib: the calibration cache whatever its windows and age,
  * and its age in seconds. */
-export function _readPrevCalib(snap: Snapshot, env: CalibEnv):
+function _readPrevCalib(snap: Snapshot, env: CalibEnv):
   [Dict | null, number | null] {
   const path = calibrationCachePath(snap, env);
   try {
@@ -359,7 +359,7 @@ export function _readPrevCalib(snap: Snapshot, env: CalibEnv):
 }
 
 /** The scan, and the two readings it was SIMULTANEOUS with. */
-export function _writeCalibCache(windows: string, snap: Snapshot,
+function _writeCalibCache(windows: string, snap: Snapshot,
   env: CalibEnv, sc: number, wc: number, sp: unknown, wp: unknown,
   ticks: Ticks | null = null): void {
   let text: string;

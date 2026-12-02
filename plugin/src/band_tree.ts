@@ -146,8 +146,8 @@ export type TreeInput = {
 export type Folds = { readonly [key: string]: boolean };
 
 /** The fold keys of 🎮 and 🧵 main, which no agent id can be. */
-export const ROOT_FOLD = "session";
-export const MAIN_FOLD = "main";
+const ROOT_FOLD = "session";
+const MAIN_FOLD = "main";
 
 /** Whether the row kept under `key` is folded: as `folds` keeps it, else
  * `shut`, its default. */
@@ -180,7 +180,7 @@ export const FOLDS_PREFIX = "folds:";
 /** How long a conversation's folds are kept after they last changed, by a
  * press or a prune: 31 days, as the store's other per-session entries
  * are, so the store, one JSON file for every session, stays small. */
-export const FOLDS_KEEP_S = 31 * 86400;
+const FOLDS_KEEP_S = 31 * 86400;
 
 /** `value`'s folds where every one is a boolean, else null. */
 function boolFolds(value: unknown): Folds | null {
@@ -199,7 +199,7 @@ export function keptFolds(value: unknown, session: string): Folds | null {
 }
 
 /** The folds `$.state` holds, and the session they are of. */
-export type HeldFolds = { readonly session: string; readonly folds: Folds };
+type HeldFolds = { readonly session: string; readonly folds: Folds };
 
 /** `$.state`'s folds read back: `{session, folds}` as this version keeps
  * them; a plain Folds, as an earlier version kept them, of no session
@@ -268,7 +268,7 @@ function bgAge(b: BgTask, now: number): number | null {
 
 /** The longest output path a task's toast draws whole; a longer one keeps
  * its first two folders and its file name (bgPath). */
-export const BG_PATH_MAX = 80;
+const BG_PATH_MAX = 80;
 
 /** What a task's toast puts before its output file: drawn only in the
  * toast, never on a row, so it is no mark of the spec's. */
@@ -377,7 +377,7 @@ function bgNode(st: Settings, b: BgTask, now: number, home: string,
 
 /** Whether a row that finished at `end` is still drawn at `now`, `linger`
  * seconds after it finished: never where `end` is not known. */
-export function lingers(end: number | null | undefined, now: number,
+function lingers(end: number | null | undefined, now: number,
   linger: number): boolean {
   return linger > 0 && typeof end === "number" && now - end < linger;
 }

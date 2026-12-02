@@ -172,7 +172,7 @@ async function settingsOf($: $, o: Options): Promise<Settings> {
   env.TERM_PROGRAM = await $.env.get('TERM_PROGRAM')
   // And the ones it reads for the colour level Claude Code draws at, from
   // the same process environment Claude Code read it from
-  // (spans.COLOUR_VARS).
+  // (colourLevel in spans.ts).
   env.FORCE_COLOR = await $.env.get('FORCE_COLOR')
   env.NO_COLOR = await $.env.get('NO_COLOR')
   env.TERM = await $.env.get('TERM')
@@ -790,7 +790,7 @@ export const receiptKey = (session: string, turn: string) =>
 /** Where the session's owed agents are kept: the ones a receipt left out
  * while they were still at work, stamped on the first receipt after they
  * end (stampedSplit). */
-export const receiptOwedKey = (session: string) =>
+const receiptOwedKey = (session: string) =>
   'receipt-owed:' + sha256Hex(session).slice(0, 32)
 
 /** Where the session's typed /compacts are kept (OwedCompacts) from when
@@ -843,7 +843,7 @@ const receiptAt = (durationMs: number) => 'receipt-at:' + durationMs
 
 /** The store's key for the receipt drawn under a turn's answer, for a
  * turn the engine closes with no line (underAnswer): the answer's text. */
-export const answerKey = (text: string) =>
+const answerKey = (text: string) =>
   'receipt-answer:' + sha256Hex(answerText(text)).slice(0, 32)
 
 /** A receipt as filed under receiptAt: its lines, each with its scope,
@@ -1675,7 +1675,7 @@ function noteBand($: $, e: { surface: string; component: string;
  * the band on the row's surface, shows its tree on screen and its rows
  * hold this plugin's, and `drawn`, the ids of the agents its tree draws
  * (treeAgentIds), holds `id`. */
-export function panelHidden(seen: BandView | undefined,
+function panelHidden(seen: BandView | undefined,
   drawn: readonly string[], id: string): boolean {
   return seen !== undefined && seen.shown && seen.listed !== false &&
     drawn.includes(id)

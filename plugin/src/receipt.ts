@@ -141,7 +141,7 @@ export function inTurns<A extends Accounting | null>(turns: readonly Turn[],
 /** inTurns over a cost figures document: its turns and their accountings
  * as the receipt bills them.  A document already folded comes back as it
  * was. */
-export function billedFig(fig: Dict): Dict {
+function billedFig(fig: Dict): Dict {
   const raw = fig.turns as Dict[];
   const acc = fig.accounting as Dict;
   const accTurns = (acc.turns as Dict[]).map(readAccounting);
@@ -283,7 +283,7 @@ function sessionRow(st: Settings, turns: readonly Turn[], acc: Accounting,
  * with none.  They have no 📊 of their own: the band has no
  * 🎤 or 🎮 once a turn ends, so they read
  * apart by being dim. */
-export function receiptRows(st: Settings, all: Dict):
+function receiptRows(st: Settings, all: Dict):
   { turn: Row | null; session: Row; prompt: string } {
   const fig = billedFig(all);
   const now = (fig.clock as Dict).now as number;
@@ -506,7 +506,7 @@ export function compactRow(st: Settings, c: Compaction): Row {
  * its boundary's `compactMetadata`, `preTokens` (0 for none) and
  * `durationMs` (null for none); and `outTokens`, its summary's estimated
  * tokens (summaryTokens), 0 with no summary. */
-export type CompactFound = {
+type CompactFound = {
   readonly uuid: string;
   readonly preTokens: number;
   readonly outTokens: number;
@@ -603,7 +603,7 @@ function pctOf(v: unknown): number | null {
  * document read them when the receipt was stamped, `usage.plan.session_pct`
  * and `weekly_pct` (turnLine), and `clock.now`, when it was stamped; none
  * under the hide path `name.tag`. */
-export function receiptHead(st: Settings, all: Dict,
+function receiptHead(st: Settings, all: Dict,
   hide: readonly string[]): Span[] {
   if (tagsHidden(hide)) return [];
   const fig = billedFig(all);
@@ -620,7 +620,7 @@ export function receiptHead(st: Settings, all: Dict,
 /** The subagents the receipt stamps, as the band's last status document
  * has them (stampedOf): its tasks, the plan reading, its clock and when
  * the turn opened, and the main thread's last text, 🧵's in the tree. */
-export type Stamped = {
+type Stamped = {
   readonly agents: TreeAgents;
   readonly mainProgress: string;
 };
@@ -816,14 +816,14 @@ export function receiptJoined<T extends { readonly scope: string }>(
 }
 
 /** `spans`, each drawn dim. */
-export function dimmed(spans: readonly Span[]): Span[] {
+function dimmed(spans: readonly Span[]): Span[] {
   return spans.map((s) => ({ ...s, dim: true }));
 }
 
 /** Rows drawn on the band's fixed grid at `cols` under `hide`, a hidden
  * scope's left out, each `inset` columns narrower on the columns laid out
  * at `cols`, as the band's rows under the footer line are. */
-export function drawRows(st: Settings, rows: readonly Row[], cols: number,
+function drawRows(st: Settings, rows: readonly Row[], cols: number,
   hide: readonly string[], inset = 0): Span[][] {
   const keys = fixedKeys(st, cols, hide);
   return rows.filter((r) => !hidden(hide, r.scope))

@@ -96,7 +96,7 @@ const TRANSCRIPT_MISSING: Dict = {
  * it in the process's zone, or "" for none.  localtime floors a fraction
  * to the second; the stamp then drops the seconds, so a countdown to it
  * is read to the minute. */
-export function epochStamp(e: number | null): string {
+function epochStamp(e: number | null): string {
   if (e === null) return "";
   if (STAMP_FMT !== "%Y-%m-%d %H:%M") throw new Error("STAMP_FMT changed");
   const d = new Date(Math.floor(e) * 1000);

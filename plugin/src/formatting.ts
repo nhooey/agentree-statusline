@@ -5,8 +5,8 @@
 //
 // THE TERMINAL AND ITS SWITCHES ARE ONE VALUE.  The terminal profile, read
 // from the environment, fixes the S_* forms and the width table; the mark
-// spacing and subscript switches set MARK_SP, RIGHT_GRID, LINE3_RESERVED,
-// the C_* widths and SUB_DEC, and the right edge RIGHT_EDGE_COLS.  All of
+// spacing and subscript switches set markSp, rightGrid, line3Reserved,
+// the C_* widths and subDec, and the right edge rightEdge.  All of
 // that is one immutable `Settings`, built once at the edge by
 // `settings(env, markSpacing, subscriptDecimals, rightEdge)` and passed
 // first to every function that reads any of it.  Every function that reads
@@ -98,10 +98,10 @@ export type Settings = {
   readonly pad: string;              // _PAD: a column of paint room after
                                      // the icons that carry a value, on
                                      // the terminals whose ink spills
-  readonly markSp: string;           // MARK_SP
-  readonly subDec: boolean;          // SUB_DEC
-  readonly rightGrid: readonly number[];  // RIGHT_GRID
-  readonly line3Reserved: number;    // LINE3_RESERVED
+  readonly markSp: string;           // blank between column-4 mark and value
+  readonly subDec: boolean;          // subscript fraction form
+  readonly rightGrid: readonly number[];  // column 3 and 4 widths
+  readonly line3Reserved: number;    // non-pwd columns reserved on line 3
   readonly pwdMaxFallback: number;   // PWD_MAX_FALLBACK
   readonly cTok: number;             // C_TOK
   readonly cCache: number;           // C_CACHE
@@ -127,7 +127,7 @@ export type Settings = {
 
 /** The settings for a terminal described by `env` (TMUX and
  * TERM_PROGRAM are what is read for the profile,
- * and spans.COLOUR_VARS for the colour level), with the blank
+ * and spans.colourLevel for the colour level), with the blank
  * between a column-4 mark and its value on or off (--no-mark-spacing), the
  * subscript fraction form on or off (--subscript-decimals), and the
  * columns every grid row ends short of the terminal's edge (--right-edge,
@@ -625,7 +625,7 @@ export function pct(p: number): string {
 // ════════════════════════════════════════════════════════════════════════════
 
 /** A scale of SCALES, by name. */
-export type Scale = keyof typeof SCALES;
+type Scale = keyof typeof SCALES;
 
 const DIGITS = "0123456789" + E_SUB_DIGITS;
 
@@ -722,10 +722,10 @@ export function cacheColor(p: number): Span {
 // ════════════════════════════════════════════════════════════════════════════
 
 /** `ps -o tty=,ppid= -p PID`'s output, or null where it could not run. */
-export type PsRun = (pid: number) => string | null;
+type PsRun = (pid: number) => string | null;
 
 /** Columns of a tty device, or null if it cannot be read: the ioctl. */
-export type Winsize = (path: string) => number | null;
+type Winsize = (path: string) => number | null;
 
 /** Columns in the terminal Claude Code is drawing into, or null: the walk
  * up from `ppid`, at most six hops, to the first ancestor with a tty that

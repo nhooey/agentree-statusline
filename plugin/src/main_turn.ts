@@ -31,13 +31,13 @@
 // way while it stamps it (missed).  Pure: register.tsx runs the effects.
 
 /** How far a turn has found the prompt it opened with. */
-export type Prompt =
+type Prompt =
   | { readonly kind: "unseen" }
   | { readonly kind: "tentative"; readonly id: string }
   | { readonly kind: "filed"; readonly id: string };
 
 /** The prompt a turn opened with, whose start line a read files. */
-export type Opening = {
+type Opening = {
   /** The prompt's text, the start line's key. */
   readonly text: string;
   /** The transcript's newest prompt id as the turn opened, which the

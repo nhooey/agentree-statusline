@@ -22,7 +22,7 @@ export const AGENT_FOLD_FORMAT = ROW.format;
 /** The bytes before a fold's offset that its check digest is taken over. */
 export const FOLD_CHECK_BYTES = ROW.check_bytes;
 /** The two slots a fold is written to in turn, after its path's digest. */
-export const SLOTS = ["-a.cache", "-b.cache"] as const;
+const SLOTS = ["-a.cache", "-b.cache"] as const;
 const SEQ = /^\{"format":(\d+),"seq":(\d+),/;
 
 /** The directory a session's agent folds are saved in, under the state

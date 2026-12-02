@@ -59,14 +59,14 @@ export const CALIB_TTL = 300;  // the scan walks transcripts; five minutes is
 // The smallest plan reading that can serve as the DIVISOR of a calibration.
 // A reading quantised to whole percent is uncertain by half a point, ±50٪
 // at 1 and ±25٪ at 2.
-export const CALIB_MIN_PCT = 2.0;
+const CALIB_MIN_PCT = 2.0;
 
 // The steps: each window's spending noted where its reading rose a point,
 // whose differences carry no rounding.
-export const CALIB_TICK_GAP_S = 600.0;
-export const CALIB_TICK_SPAN = 2.0;
-export const CALIB_TICKS_KEPT = 16;
-export const CALIB_TICK_START_S = 600.0;
+const CALIB_TICK_GAP_S = 600.0;
+const CALIB_TICK_SPAN = 2.0;
+const CALIB_TICKS_KEPT = 16;
+const CALIB_TICK_START_S = 600.0;
 
 /** Each window's steps, as [points, cost] pairs. */
 export type Ticks = { sess: [number, number][]; week: [number, number][] };
@@ -94,7 +94,7 @@ export type Naive = number;
 // ════════════════════════════════════════════════════════════════════════════
 
 /** x rounded to an integer, half to even; a NaN or an infinity throws. */
-export function _roundEven(x: number): number {
+function _roundEven(x: number): number {
   if (!Number.isFinite(x)) throw new RangeError("cannot round " + x);
   const f = Math.floor(x), d = x - f;
   const r = d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1;
@@ -458,7 +458,7 @@ export function sessionAccounting(turns: readonly Turn[], calib: Calib,
 /** sessionShares for (epoch, dollars) parts rather than turns: each part
  * in the window or not by its own stamp, an unstamped one in, and null for
  * a window with no start, as sessionShares leaves it. */
-export function partsShares(parts: readonly (readonly [number | null,
+function partsShares(parts: readonly (readonly [number | null,
   number])[], calib: Calib, snap: Snapshot):
   { sess: number | null; week: number | null } {
   const out: { sess: number | null; week: number | null } =
@@ -579,7 +579,7 @@ export function _windowCostsOf(sessStart: Naive | null,
 
 /** _tickList: a cache's steps as [points, cost] pairs, dropping any that
  * is not. */
-export function _tickList(v: unknown): [number, number][] {
+function _tickList(v: unknown): [number, number][] {
   const out: [number, number][] = [];
   for (const t of Array.isArray(v) ? v : []) {
     if (Array.isArray(t) && t.length === 2 &&
@@ -594,7 +594,7 @@ const KEY_HALF = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
 
 /** _sameStart: two halves of a windows key name the same window, both
  * starts within CALIB_TICK_START_S; a window with no start has no steps. */
-export function _sameStart(a: string, b: string): boolean {
+function _sameStart(a: string, b: string): boolean {
   if (a === "None" || b === "None") return false;
   const at = (v: string): number | null => {
     const m = KEY_HALF.exec(v);

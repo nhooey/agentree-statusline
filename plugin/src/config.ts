@@ -15,7 +15,7 @@
 // Every file is YAML, read by src/yaml.ts.
 //
 // Pure: the files are reached through a ConfigFs the caller hands in, `$.fs`
-// in the plugin (hooks/configuration.ts, configVia), a fake built from a case's files
+// in the plugin (hooks/configuration.ts, readConfig), a fake built from a case's files
 // in the tests; the environment is a plain object.  Paths are POSIX, and the
 // path functions are posixpath's.
 //
@@ -31,17 +31,17 @@ import { validateSource } from "./sources.ts";
 import { parseYaml, yamlFlow, YamlError } from "./yaml.ts";
 import type { Yaml } from "./yaml.ts";
 
-export const NAME = "agentree-statusline";
-export const PROJECT_FILE = "config.yaml";
-export const LOCAL_FILE = "config.local.yaml";
+const NAME = "agentree-statusline";
+const PROJECT_FILE = "config.yaml";
+const LOCAL_FILE = "config.local.yaml";
 // A config file is a few hundred bytes; one this size is something else.
-export const MAX_BYTES = 64 * 1024;
+const MAX_BYTES = 64 * 1024;
 // The user-global directory, for the tests, as _STATE_DIR is for state.
-export const CONFIG_DIR_ENV = "AGENTREE_STATUSLINE_CONFIG_DIR";
+const CONFIG_DIR_ENV = "AGENTREE_STATUSLINE_CONFIG_DIR";
 
 // The file layers, highest first.
 export const FILE_LAYERS = ["project-local", "project", "user"] as const;
-export type FileLayer = typeof FILE_LAYERS[number];
+type FileLayer = typeof FILE_LAYERS[number];
 
 // ── What the caller hands in ──────────────────────────────────────────────
 
@@ -91,11 +91,11 @@ const NAMES = Object.keys(SPEC);
 
 // ── Paths, as posixpath has them ──────────────────────────────────────────
 
-export function isabs(p: string): boolean {
+function isabs(p: string): boolean {
   return p.startsWith("/");
 }
 
-export function join(a: string, ...parts: string[]): string {
+function join(a: string, ...parts: string[]): string {
   let path = a;
   for (const b of parts) {
     if (b.startsWith("/")) path = b;
@@ -105,7 +105,7 @@ export function join(a: string, ...parts: string[]): string {
   return path;
 }
 
-export function normpath(path: string): string {
+function normpath(path: string): string {
   if (path === "") return ".";
   let initial = path.startsWith("/") ? 1 : 0;
   if (initial && path.startsWith("//") && !path.startsWith("///")) initial = 2;
@@ -128,17 +128,17 @@ export function abspath(p: string): string {
   return normpath(isabs(p) ? p : join("/", p));
 }
 
-export function dirname(p: string): string {
+function dirname(p: string): string {
   let head = p.slice(0, p.lastIndexOf("/") + 1);
   if (head && head !== "/".repeat(head.length)) head = head.replace(/\/+$/, "");
   return head;
 }
 
-export function basename(p: string): string {
+function basename(p: string): string {
   return p.slice(p.lastIndexOf("/") + 1);
 }
 
-export function relpath(path: string, start: string): string {
+function relpath(path: string, start: string): string {
   const s = abspath(start).split("/").filter(Boolean);
   const p = abspath(path).split("/").filter(Boolean);
   let i = 0;
@@ -150,7 +150,7 @@ export function relpath(path: string, start: string): string {
 // ── Where the files are ───────────────────────────────────────────────────
 
 /** The user-global configuration directory. */
-export function userDir(env: ConfigEnv): string {
+function userDir(env: ConfigEnv): string {
   const given = env[CONFIG_DIR_ENV];
   if (given) return given;
   const xdg = env.XDG_CONFIG_HOME;
@@ -194,7 +194,7 @@ async function firstLine(fs: ConfigFs, p: string): Promise<string | null> {
  * null: `top/.git` is a file naming the worktree's git directory, whose
  * `commondir` names the repository's.  A submodule's git directory has no
  * `commondir`, and a bare repository's is no checkout's `.git`. */
-export async function mainCheckout(top: string, fs: ConfigFs):
+async function mainCheckout(top: string, fs: ConfigFs):
     Promise<string | null> {
   const line = await firstLine(fs, join(top, ".git"));
   if (line === null || !line.startsWith("gitdir:")) return null;
@@ -205,7 +205,7 @@ export async function mainCheckout(top: string, fs: ConfigFs):
   return basename(dir) === ".git" ? dirname(dir) : null;
 }
 
-export type Paths = { [layer in FileLayer]: string | null };
+type Paths = { [layer in FileLayer]: string | null };
 
 /** The project root and the three files' paths, walking up from `start`
  * (config-merge.md, "Finding the root").
@@ -314,11 +314,11 @@ const quoted = (items: readonly string[]) =>
   items.map((i) => yamlFlow(i)).join(", ");
 
 /** One row of a table, field by field. */
-export type Row = { [field: string]: string | boolean };
+type Row = { [field: string]: string | boolean };
 /** A table's value: its rows, by name. */
 export type Rows = { [row: string]: Row };
 /** A condition of a record's: {field, op, value, unit}. */
-export type Condition = { field: string; op: string; value: number;
+type Condition = { field: string; op: string; value: number;
   unit: string };
 /** A record's value, field by field: a scalar, a list of conditions, or
  * lists of them by key. */
@@ -548,7 +548,7 @@ function known(name: string): { option: OptionRec; why: null } |
  * depth: an option, a table's row or a row's field, a record's field, or
  * a key of a record's conditions-by field, each with the nearest known
  * name. */
-export function unknownKeys(data: Map<string, Yaml>): string[] {
+function unknownKeys(data: Map<string, Yaml>): string[] {
   const why: string[] = [];
   for (const [name, value] of data) {
     if (name === "version") continue;
@@ -600,7 +600,7 @@ export function unknownKeys(data: Map<string, Yaml>): string[] {
 /** One key of a file: the value to merge, or null to skip it, and why for
  * each part skipped.  A derived option's null is the defaults file's own
  * spelling of "not set", so a copy of that file says nothing. */
-export function check(name: string, value: Yaml, defaults: Defaults):
+function check(name: string, value: Yaml, defaults: Defaults):
     { got: Value; why: string[] } {
   const { option, why: unknown } = known(name);
   if (option === null) return { got: null, why: [unknown] };
@@ -627,7 +627,7 @@ export type Layer = { name: FileLayer | PluginLayer; path: string;
  * files: the settings the plugin drew with before it read files, until the
  * user's file holds them. */
 export const PLUGIN_LAYER = "plugin";
-export type PluginLayer = typeof PLUGIN_LAYER;
+type PluginLayer = typeof PLUGIN_LAYER;
 
 type Read = { values: Layer["values"]; warnings: string[];
   mtimeMs: number | null };
@@ -829,7 +829,7 @@ export async function readDefaults(path: string, fs: ConfigFs):
 
 /** The layer an option's value came from: a file's, "default", or
  * "derived" for a value worked out from another option's. */
-export type LayerName = Layer["name"] | "default" | "derived";
+type LayerName = Layer["name"] | "default" | "derived";
 
 /** Every option's merged value and layer, each table field's layer where
  * a file set it (keyed "name.row.field"), and the files' warnings. */
@@ -934,7 +934,7 @@ export function merge(files: readonly Layer[], warnings: readonly string[],
 
 /** `name` in camel case, as the Options type names it: `usage-source`
  * is `usageSource`. */
-export const camel = (name: string): string =>
+const camel = (name: string): string =>
   name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 
 /** The merged options, by the camel case of their names. */

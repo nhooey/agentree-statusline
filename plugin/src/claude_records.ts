@@ -59,7 +59,7 @@ function numGet(d: unknown, k: string): number {
 }
 
 /** Lexicographic order over number tuples, as `sorted` orders them. */
-export function cmpTuple(a: readonly number[], b: readonly number[]): number {
+function cmpTuple(a: readonly number[], b: readonly number[]): number {
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
   }
@@ -77,7 +77,7 @@ export const W_CACHE_READ = 0.1;
 // compaction's summary and the context it read are costed at.
 export const P_OUT = 25e-6, P_CR = 0.5e-6;
 
-export type Prices = readonly [number, number, number, number];
+type Prices = readonly [number, number, number, number];
 
 // Per-model prices.  For the calibration scan, which sees other sessions'
 // turns and so cannot assume one model; and for every record readTurns
@@ -92,7 +92,7 @@ export type Prices = readonly [number, number, number, number];
 // fork half again too high.  The bare
 // "opus" row stays as _price's fallback for a model it has never heard of:
 // the deliberate ceiling rather than a guess in the other direction.
-export const MODEL_PRICE: readonly (readonly [string, Prices])[] = [
+const MODEL_PRICE: readonly (readonly [string, Prices])[] = [
   ["opus", [5e-6, 25e-6, 0.5e-6, 10e-6]],
   ["fable-5-1", [10e-6, 50e-6, 0.25e-6, 20e-6]],
   ["fable", [10e-6, 50e-6, 1e-6, 20e-6]],
@@ -110,7 +110,7 @@ export const MODEL_PRICE: readonly (readonly [string, Prices])[] = [
 // records do not, so `recordEqual` is that comparison.
 
 /** Value equality over records, arrays and primitives. */
-export function recordEqual(a: unknown, b: unknown): boolean {
+function recordEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a === "number" && typeof b === "number") return a === b;
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -199,7 +199,7 @@ export interface Transcript {
 type TranscriptFirst = "tok_up" | "tok_down" | "cache_pct" | "ctx_tokens" |
   "user_ts" | "user_text" | "asst_ts" | "asst_text" | "busy_s" | "start_s";
 
-export function transcript(
+function transcript(
   t: Pick<Transcript, TranscriptFirst> & Partial<Transcript>): Transcript {
   return {
     tool_s: 0.0, blocked_s: 0.0, turn_s: 0.0, eta: [], agent_etas: [],
@@ -254,7 +254,7 @@ export const NO_GIT: Git = {
 
 // The two plan windows, Limits, are claude_sources.ts's: the usage-source
 // reader fills them, and one definition serves both modules.
-export { NO_LIMITS, limitsEqual } from "./claude_sources.ts";
+export { NO_LIMITS } from "./claude_sources.ts";
 export type { Limits } from "./claude_sources.ts";
 
 /** Where the money went, as whole percent of a bill: 📖 cache reads and 📝
@@ -498,7 +498,7 @@ export function _usd(model: unknown, fresh: number, cw: number, cr: number,
 //
 // Generated from unicodedata (UCD 15.0.0).  KEEP IT SORTED — the scan stops
 // at the first range starting above the codepoint.
-export const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
+const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
   [126976, 126979], [126981, 127182], [127184, 127373], [127375, 127376],
   [127387, 127487], [127491, 127503], [127548, 127551], [127561, 127567],
   [127570, 127583], [127590, 127743], [127777, 127788], [127798, 127798],
@@ -515,7 +515,7 @@ export const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
 
 /** Is this a pictograph the terminal will draw from a TEXT font?  The table
  * is sorted, so the scan stops at the first range starting above it. */
-export function _textPres(cp: number): boolean {
+function _textPres(cp: number): boolean {
   for (const [lo, hi] of EAW_TEXT_PRES) {
     if (cp < lo) return false;
     if (cp <= hi) return true;
@@ -645,14 +645,14 @@ export function unionSeconds(spans: readonly Span[]): number {
 // BY NAME, and only by name, because the name is the only thing in the
 // transcript that says so; a permission prompt has the same shape and is
 // not excluded.
-export const BLOCKING_TOOLS: ReadonlySet<string> =
+const BLOCKING_TOOLS: ReadonlySet<string> =
   new Set(["AskUserQuestion", "ExitPlanMode"]);
 
 // Tools whose span is ANOTHER AGENT's work: the thread that called one is
 // waiting on the agent, not running a tool, and that agent's time is on its
 // own row.  Both names, because Claude Code renamed Task to Agent and older
 // transcripts still say Task.
-export const DELEGATING_TOOLS: ReadonlySet<string> =
+const DELEGATING_TOOLS: ReadonlySet<string> =
   new Set(["Agent", "Task"]);
 
 // What a thread's 🚦 takes out of its tool spans: a person answering, or
@@ -749,7 +749,7 @@ export type BgKind = "bash" | "monitor";
  * one line (backgroundCommand), the file its output is written to, "" where
  * no record has named one yet, and, of a Monitor, the last line of its
  * latest event (taskEvent), "" for none. */
-export type BgRun = {
+type BgRun = {
   readonly kind: BgKind;
   readonly label: string;
   readonly start: number | null;
@@ -823,7 +823,7 @@ export const BG_COMMAND_MAX = 300;
 /** How many of a cut command's first characters a background task keeps;
  * the rest of BG_COMMAND_MAX, `…` aside, are its last, where a redirect
  * to its log usually stands (shell_log.ts). */
-export const BG_COMMAND_HEAD = 200;
+const BG_COMMAND_HEAD = 200;
 
 /** What stands for each line break in a command kept on one line. */
 export const BG_NEWLINE = " ⏎ ";
@@ -993,7 +993,7 @@ export type BgEvent =
  * output file is the one a Bash call's result names (backgroundOutput), or
  * else the `<output-file>` of the first `<task-notification>` for it that
  * names one, as each of a Monitor's does. */
-export function backgroundEvents(r: Rec): BgEvent[] {
+function backgroundEvents(r: Rec): BgEvent[] {
   const out: BgEvent[] = [];
   const id = pyDig(r, "message", "id");
   const msg = pyGet(r, "type") === "assistant" && typeof id === "string"
@@ -1284,15 +1284,15 @@ export function turnTimes(t: Turn): [number, number] {
 // Its ^ and $ are at a "\n" alone, as re.MULTILINE's are; JavaScript's m
 // flag also breaks at "\r", U+2028 and U+2029, so the line ends are spelt
 // out as lookarounds instead.  \d is Unicode's, \p{Nd}.
-export const ETA_SKILL = "coding-agent-usage-line-report-eta";
-export const ETA_PART = String.raw`\p{Nd}+(?:\.\p{Nd}+)? ?[smh]`;
+const ETA_SKILL = "coding-agent-usage-line-report-eta";
+const ETA_PART = String.raw`\p{Nd}+(?:\.\p{Nd}+)? ?[smh]`;
 export const ETA_LINE = new RegExp(
   String.raw`(?<![^\n])[ \t\x60*]*(?:${E_ETA_REPORT}` +
   String.raw`[ \t]*)?skills/${ETA_SKILL}: ETA (${E_ETA_INF}|${ETA_PART}` +
   String.raw`(?:[ \t]*${ETA_PART})*)(?:[ \t]+[—–\-][ \t]` +
   String.raw`[^\n]*?)?[ \t\x60*]*(?![^\n])`, "gu");
-export const ETA_SPLIT = /(\p{Nd}+(?:\.\p{Nd}+)?) ?([smh])/gu;
-export const ETA_UNIT_S: Readonly<Record<string, number>> =
+const ETA_SPLIT = /(\p{Nd}+(?:\.\p{Nd}+)?) ?([smh])/gu;
+const ETA_UNIT_S: Readonly<Record<string, number>> =
   { s: 1.0, m: 60.0, h: 3600.0 };
 
 /** (epoch, seconds left) off the LAST ETA report in `records`, or [].
@@ -1373,10 +1373,10 @@ export function etaOfJson(eta: readonly (number | null)[]): number[] {
 
 /** The tool a subagent hands its final report back with.  The call ends
  * the agent's run: Claude Code lists it completed once it is made. */
-export const HANDBACK_TOOL = "SubagentHandback";
+const HANDBACK_TOOL = "SubagentHandback";
 
 /** True for an assistant record that calls HANDBACK_TOOL. */
-export function handsBack(r: Rec): boolean {
+function handsBack(r: Rec): boolean {
   if (pyGet(r, "type") !== "assistant") return false;
   const content = pyDig(r, "message", "content");
   return Array.isArray(content) && content.some((b) => isDict(b) &&
@@ -1519,13 +1519,13 @@ export function opensTurn(r: Rec): boolean {
 // record after it with what the command expands to.  A command Claude Code
 // runs itself (/login, /config, /reload-plugins, /compact) opens with
 // <command-name> instead, or is a <local-command-stdout>, and gets no reply.
-export const COMMAND_LEAD = "<command-message>";
+const COMMAND_LEAD = "<command-message>";
 
 // The promptSource values of a prompt a person sent: typed while idle,
 // typed while busy and handed over from the queue, sent through the SDK,
 // and a suggestion accepted.  "system" is the other value, a message
 // delivered.
-export const PROMPT_SOURCES: readonly unknown[] =
+const PROMPT_SOURCES: readonly unknown[] =
   ["typed", "queued", "sdk", "suggestion_accepted"];
 
 /** A user record's prompt text, or null where it has none: the content as
@@ -1533,7 +1533,7 @@ export const PROMPT_SOURCES: readonly unknown[] =
  * joined.  A tool result is a list too, of other blocks and with no
  * promptSource, which a prompt always carries where its content is a
  * list. */
-export function promptText(r: Rec): string | null {
+function promptText(r: Rec): string | null {
   let c = pyDig(r, "message", "content");
   if (Array.isArray(c)) {
     if (pyGet(r, "promptSource") === null || c.length === 0 ||
@@ -1553,9 +1553,9 @@ export function promptText(r: Rec): string | null {
 // "popAll" is the queue pulled back into the editor, its text sent again
 // later, if at all, as a new enqueue or prompt, so QUEUE_HANDED leaves it
 // out.
-export const QUEUE_DELIVERED: readonly unknown[] =
+const QUEUE_DELIVERED: readonly unknown[] =
   ["remove", "dequeue", "popAll"];
-export const QUEUE_HANDED: readonly unknown[] = ["remove", "dequeue"];
+const QUEUE_HANDED: readonly unknown[] = ["remove", "dequeue"];
 
 /** The prompt a `queue-operation` record delivered, or null.
  *
@@ -1591,7 +1591,7 @@ export function queueStep(r: Rec): number {
 // What postTokens leaves out of a reading, when the transcript has no
 // reading before its compaction to take it from: the median over 520 local
 // compactions.  See the 🧠 estimate in transcriptOf.
-export const COMPACT_OVERHEAD = 46000;
+const COMPACT_OVERHEAD = 46000;
 
 /** True for the marker a compaction writes, /compact's or the automatic
  * one's: `type: system`, `subtype: compact_boundary`. */
@@ -1608,7 +1608,7 @@ export function turnStartText(r: Rec): string | null {
 
 /** The number Claude Code gives the turn a user record belongs to
  * (`turnPosition.turnIndex`), or null for a record without one. */
-export function turnIndex(r: Rec): number | null {
+function turnIndex(r: Rec): number | null {
   if (pyGet(r, "type") !== "user") return null;
   const idx = pyDig(r, "turnPosition", "turnIndex");
   return typeof idx === "number" && Number.isInteger(idx) ? idx : null;
@@ -1617,7 +1617,7 @@ export function turnIndex(r: Rec): number | null {
 /** turnOpens's state: the open turn's turnIndex, null where it has none,
  * whether its answer has ended, whether any record so far has carried a
  * turnPosition, and whether the answer is in flight (inFlightAfter). */
-export type TurnGate = [number | null, boolean, boolean, boolean];
+type TurnGate = [number | null, boolean, boolean, boolean];
 
 /** A fresh `gate` for turnOpens: no turn open, so no number, none running,
  * no turnPosition seen, and nothing in flight. */
@@ -1627,10 +1627,10 @@ export function newTurnGate(): TurnGate {
 
 // The stop_reason of an assistant record its answer goes on from: a tool
 // call, or none yet, written as the request streams.
-export const IN_FLIGHT_STOPS: readonly unknown[] = [null, "tool_use"];
+const IN_FLIGHT_STOPS: readonly unknown[] = [null, "tool_use"];
 // The system records Claude Code writes after an answer is done: its Stop
 // hooks' summary and its clock.
-export const ANSWER_DONE: readonly unknown[] =
+const ANSWER_DONE: readonly unknown[] =
   ["stop_hook_summary", "turn_duration"];
 
 /** Where `r` leaves the main thread's answer: true, in flight, after an
@@ -1642,7 +1642,7 @@ export const ANSWER_DONE: readonly unknown[] =
  * interrupt), and after the stop_hook_summary and turn_duration Claude
  * Code writes once an answer is done; null, as it was, for every other
  * record. */
-export function inFlightAfter(r: Rec): boolean | null {
+function inFlightAfter(r: Rec): boolean | null {
   if (pyGet(r, "isSidechain") === true) return null;
   const type = pyGet(r, "type");
   if (type === "system") {
@@ -1714,9 +1714,9 @@ export function turnOpens(r: Rec, gate: TurnGate): string | null {
 
 // The framing Claude Code wraps around a message from another session or a
 // subagent, when it delivers one as a turn of its own.
-export const PEER_LEAD = "Another Claude session sent a message:";
-export const HANDBACK_LEAD = "[Subagent hand-back]";
-export const HANDBACK_FOLLOWS = "The report follows:";
+const PEER_LEAD = "Another Claude session sent a message:";
+const HANDBACK_LEAD = "[Subagent hand-back]";
+const HANDBACK_FOLLOWS = "The report follows:";
 const TAG_NAME_END = new RegExp(`[${UNICODE_SPACE}>]`, "u");
 
 /** A hand-back's report out of its frame: the preamble cut off, and the
@@ -1761,7 +1761,7 @@ export function commandLabel(text: string): string {
  * message:" and the message, from the record's `origin`
  * (`handbackReportText`, else `body` out of its frame), and where that is
  * missing, from the text out of its frame. */
-export function openerLabel(r: Rec, text: string): string {
+function openerLabel(r: Rec, text: string): string {
   if (text.startsWith(COMMAND_LEAD)) return commandLabel(text);
   const o = pyGet(r, "origin");
   let handback = false;
@@ -2015,7 +2015,7 @@ function isBlock(b: unknown): boolean {
 
 /** Fold one line of the file into `fold`: `length` its bytes, its newline
  * included, and `r` what it parsed to, null for a line that did not. */
-export function foldAgentRecord(fold: AgentFold, length: number,
+function foldAgentRecord(fold: AgentFold, length: number,
   r: unknown): void {
   fold.pos += length;
   if (!isDict(r)) return;
@@ -2142,7 +2142,7 @@ export function agentLabelOfMeta(path: string, d: unknown): [string, string] {
 /** A label read with no sidecar: the id alone.  turnsOf's default, since
  * reading the sidecar is the caller's: agentLabel in Node, the plugin's own
  * read in the plugin. */
-export function noSidecar(path: string): [string, string] {
+function noSidecar(path: string): [string, string] {
   return agentLabelOf(path, null);
 }
 
@@ -2156,7 +2156,7 @@ export function noSidecar(path: string): [string, string] {
 // hands the subagent status line carries no such count, so inboxCounts
 // rebuilds it from the two ends.  Its \S is the complement of
 // UNICODE_SPACE.
-export const SEND_QUEUED_RE = new RegExp(
+const SEND_QUEUED_RE = new RegExp(
   `queued for delivery to ([^${UNICODE_SPACE}]+) at its next tool round`, "u");
 export const SEND_QUEUED_MARK = new TextEncoder()
   .encode("queued for delivery to");
@@ -2290,15 +2290,7 @@ export type AgentEta = readonly [number | null, number | null, string?];
 
 /** The agents' ETAs as (finish, last record), less each agent the main
  * transcript says ended after its last record. */
-export function liveAgentEtas(records: readonly Rec[],
-  etas: readonly AgentEta[]): AgentEta[] {
-  const ends = new Map<string, number>();
-  for (const r of records) scanAgentEnd(r, ends);
-  return liveAgentEtasOf(ends, etas);
-}
-
-/** liveAgentEtas with the main transcript's agent ends already scanned. */
-export function liveAgentEtasOf(ends: ReadonlyMap<string, number>,
+function liveAgentEtasOf(ends: ReadonlyMap<string, number>,
   etas: readonly AgentEta[]): AgentEta[] {
   return etas.filter(([, last, aid]) => !(aid !== undefined &&
     ends.has(aid) && last !== null && ends.get(aid)! >= last))
@@ -2311,7 +2303,7 @@ export function liveAgentEtasOf(ends: ReadonlyMap<string, number>,
  * "create"`, adds every line of its `content`.  `seen` holds the tool-use
  * ids counted already, since a resumed or compacted transcript can carry a
  * result twice; a result with no id is counted. */
-export function diffLines(r: Rec, seen: Set<string>): [number, number] {
+function diffLines(r: Rec, seen: Set<string>): [number, number] {
   const res = pyGet(r, "toolUseResult");
   if (!isDict(res)) return [0, 0];
   let tid = "";
@@ -2400,7 +2392,7 @@ export type OwnPart = [number | null, number] |
   [number | null, [number, number]];
 
 /** A turn's promptId and turnIndex, as _stampTurnId takes them. */
-export type TurnId = { pid: string; tidx: number | null };
+type TurnId = { pid: string; tidx: number | null };
 
 /** What transcriptOf carries from one record of the main transcript to the
  * next.  foldTranscript adds a record to it, and transcriptFinish reads the
@@ -2481,7 +2473,7 @@ export function foldTranscriptAll(records: readonly Rec[],
 }
 
 /** A copy of `f` that folding on leaves `f` as it was. */
-export function copyTranscriptFold(f: TranscriptFold): TranscriptFold {
+function copyTranscriptFold(f: TranscriptFold): TranscriptFold {
   return { ...f, reqs: new Set(f.reqs),
     parts: f.parts.map(([e, c]): OwnPart =>
       Array.isArray(c) ? [e, [c[0], c[1]]] : [e, c]),
@@ -2798,7 +2790,7 @@ export function transcriptFinish(f: TranscriptFold,
 // metadata: two compactions summarised to 16,201 and 23,659 characters
 // against postTokens of 6,597 and 8,737, which is the summary plus the
 // handful of preserved messages.
-export const SUMMARY_CPT = 4.0;
+const SUMMARY_CPT = 4.0;
 
 /** The tokens a compaction's summary `text` is estimated to hold, at
  * SUMMARY_CPT characters a token: what the summariser wrote. */
@@ -2835,7 +2827,7 @@ export interface TurnBuild {
   compact?: boolean;
 }
 
-export function _newTurn(ts: string, text: string): TurnBuild {
+function _newTurn(ts: string, text: string): TurnBuild {
   return { ts, text, fresh: 0, cw: 0, cr: 0, out: 0, ctx: 0, n: 0,
     usd: [0.0, 0.0, 0.0, 0.0], an: 0, aids: [], t0: tsEpoch(ts), t1: null,
     parts: [], tools: [], waits: [], am: 0.0, at: 0.0, pid: "", tidx: null,
@@ -2847,7 +2839,7 @@ export function _newTurn(ts: string, text: string): TurnBuild {
  * promptId, and a turn a queue-operation record opened gets its id from
  * the first tool result instead of from its opener.  A bool is not an
  * index, though it counts as an int elsewhere. */
-export function _stampTurnId(cur: TurnId, r: Rec): void {
+function _stampTurnId(cur: TurnId, r: Rec): void {
   const pid = pyGet(r, "promptId");
   if (pyTruthy(pid) && !cur.pid) cur.pid = printableText(pid);
   const idx = pyDig(r, "turnPosition", "turnIndex");
@@ -2857,7 +2849,7 @@ export function _stampTurnId(cur: TurnId, r: Rec): void {
 }
 
 /** Bill one record to a turn: the four dollar sums, and one part. */
-export function _addUsd(cur: TurnBuild, epoch: number | null, model: unknown,
+function _addUsd(cur: TurnBuild, epoch: number | null, model: unknown,
   fresh: number, cw: number, cr: number, out: number): void {
   const d = _usd(model, fresh, cw, cr, out);
   for (let i = 0; i < 4; i++) cur.usd[i] += d[i];
@@ -2881,7 +2873,7 @@ export function _addUsd(cur: TurnBuild, epoch: number | null, model: unknown,
  * into `held`.  "New" is exact with `offsets`, the byte counts the last
  * Stop stored; without them, a record stamped after the last Stop
  * record. */
-export function _foldAgents(turns: TurnBuild[],
+function _foldAgents(turns: TurnBuild[],
   byPid: ReadonlyMap<unknown, TurnBuild>, agents: readonly AgentRec[],
   lastStop: number | null = null,
   offsets: ReadonlyMap<string, number> | null = null,
@@ -2943,7 +2935,7 @@ export function _foldAgents(turns: TurnBuild[],
 /** Has the agent that billed `a` finished since, by `ends`?  An agent file
  * is named `agent-<id>.jsonl`; a record with no stamp counts as before any
  * end. */
-export function _endedAfter(a: AgentRec,
+function _endedAfter(a: AgentRec,
   ends: ReadonlyMap<string, number> | null): boolean {
   const end = ends?.get(agentLabelId(a.path));
   return end !== undefined && (a.epoch === null || a.epoch <= end);
@@ -3008,7 +3000,7 @@ export function foldTurnsAll(records: readonly Rec[],
 }
 
 /** A copy of `f` that folding on leaves `f` as it was. */
-export function copyTurnsFold(f: TurnsFold): TurnsFold {
+function copyTurnsFold(f: TurnsFold): TurnsFold {
   return { turns: f.turns.map((t) => ({ ...turnCopy(t),
     tools: t.tools.slice(), waits: t.waits.slice(), eta: t.eta.slice() })),
     settled: f.settled, seen: new Set(f.seen), byPid: new Map(f.byPid),
@@ -3206,7 +3198,7 @@ export function turnsFinish(f: TurnsFold,
  * "the prompt to report" selection and out of the settle wait; `ctx` is 0
  * so the Δctx walk steps over it; `reported` is false because the records
  * in it are, by construction, ones no Stop has seen. */
-export function lateAgentTurn(t: TurnBuild, path = "",
+function lateAgentTurn(t: TurnBuild, path = "",
   label: (path: string) => [string, string] = noSidecar): Turn {
   const [agent_id, agent_name] = label(path);
   return turn({

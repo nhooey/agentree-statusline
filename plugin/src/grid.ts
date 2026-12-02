@@ -17,7 +17,8 @@
 // spans into escape codes: that is the printing's job.
 import {
   CHROME_DEPTH, DROP_ORDER, E_CLOUD, E_EXTRA, E_PCT, E_PREPAID, E_PROMO,
-  GRID_CELLS, GRID_SCOPES, LABEL_MIN, PANEL_CHROME, VAL_W, VAL2_W,
+  E_TREE_NODE, GRID_CELLS, GRID_SCOPES, LABEL_MIN, PANEL_CHROME, VAL_W,
+  VAL2_W,
 } from "./spec.ts";
 import { padVal, seg, visWidth } from "./formatting.ts";
 import type { Settings } from "./formatting.ts";
@@ -54,7 +55,7 @@ export type Row = {
 /** The cell's own width under `st`, gap aside: GRID_CELLS names a fixed
  * number or the rule the width is computed by, since the terminal profile
  * widens 🧩, 🧠 and 💰 by a column. */
-export function cellWidth(st: Settings, rule: number | string): number {
+function cellWidth(st: Settings, rule: number | string): number {
   if (typeof rule === "number") return rule;
   switch (rule) {
     case "A_RATE_W": return A_RATE_W;
@@ -117,7 +118,8 @@ export function hidden(patterns: readonly string[], path: string): boolean {
  * it.  A row outside the panel has none. */
 export function chrome(depth: number | undefined): Span[] {
   if (depth === undefined) return [];
-  return [span(" ".repeat(PANEL_CHROME - 2 + 2 * (depth - 1)) + "◯ ", null,
+  return [span(" ".repeat(PANEL_CHROME - 2 + 2 * (depth - 1)) + E_TREE_NODE +
+    " ", null,
     true)];
 }
 
@@ -224,7 +226,7 @@ export function layout(st: Settings, rows: readonly Row[], cols: number,
 /** The columns `draw` gives the row's label on the columns `keys`: what
  * the chrome and the cells leave of the width, and with `spill` the row's
  * own leading blank columns too. */
-export function labelRoom(st: Settings, row: Row, keys: readonly string[],
+function labelRoom(st: Settings, row: Row, keys: readonly string[],
   cols: number, patterns: readonly string[], spill = true): number {
   const ws = GRID_CELLS.filter((c) => keys.includes(c.key)).map((c) =>
     [c.gap + colWidth(st, c, patterns), shows(row, c.key, c.hide, patterns)] as

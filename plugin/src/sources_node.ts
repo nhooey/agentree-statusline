@@ -32,7 +32,7 @@ export function expandUser(path: string): string {
 // The state directory.  The same files under the same names, so the band
 // and the status line share one cache and one cadence:
 // the tracker is read once a minute between them, not once each.
-export function stateDir(env: Env): string {
+function stateDir(env: Env): string {
   let path = env.AGENTREE_STATUSLINE_STATE_DIR ?? "";
   if (!path) {
     const base = env.XDG_STATE_HOME ||

@@ -34,9 +34,9 @@ import type { ThreadMode } from "./claude_records.ts";
 
 /** The statuses the renderer knows: `$.agent.list()`'s AgentStatus, an
  * idle teammate read as completed (taskStatus). */
-export const TASK_STATUSES = ["pending", "running", "waiting", "completed",
+const TASK_STATUSES = ["pending", "running", "waiting", "completed",
   "failed", "killed"] as const;
-export type KnownStatus = (typeof TASK_STATUSES)[number];
+type KnownStatus = (typeof TASK_STATUSES)[number];
 
 /** A task's status: one the renderer knows, or any other value as its
  * text, "" for a missing or false one. */

@@ -23,7 +23,7 @@ import { LOG_KEPT, LOG_NAME, describe, logAppended, logLine }
 
 type $ = EngineInterface
 
-export { LOG_KEPT, LOG_NAME, describe }
+export { LOG_NAME }
 
 // One write at a time, so a burst of lines keeps its order.
 let writing: Promise<void> = Promise.resolve()

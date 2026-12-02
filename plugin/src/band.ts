@@ -121,7 +121,7 @@ export const ROW_NAMES: readonly RowName[] = ["turn", "agent", "session"];
 
 /** The scope of the band's row the configuration names `row`: 🤖's is
  * `main`. */
-export function scopeOf(row: RowName): string {
+function scopeOf(row: RowName): string {
   return row === "agent" ? "main" : row;
 }
 
@@ -131,7 +131,7 @@ export function scopesOf(rows: readonly RowName[]): string[] {
 }
 
 /** The band's four rows, whichever the phase draws. */
-export type BandRows = {
+type BandRows = {
   readonly account: Row;
   readonly turn: Row;
   readonly main: Row;
@@ -150,7 +150,7 @@ const ALL = GRID_CELLS.map((c) => c.key);
  * model are state, on agent-shaped rows only; the session has no context
  * and no ⛳ of its own; the account none, its plan being on its label.  The receipt's rows are
  * the turn's and the session's. */
-export const SCOPE_KEYS: { readonly [scope: string]: readonly string[] } = {
+const SCOPE_KEYS: { readonly [scope: string]: readonly string[] } = {
   account: [],
   turn: ALL.filter((k) => k !== "model" && k !== "rate"),
   main: ALL,
@@ -168,9 +168,9 @@ function skeleton(scope: string, depth?: number): Row {
  * piece: the label's room is `n` less, so the columns stay where an
  * unindented row's are, and only on a terminal too narrow for the label
  * is the indent cut.  Claude Code indents each line of a Stop message
- * C_CHROME_CONT columns; the band takes the same indent, so the two
+ * 5 columns; the band takes the same indent, so the two
  * readouts start at one column. */
-export function indented(row: Row, n: number): Row {
+function indented(row: Row, n: number): Row {
   return n ? { ...row, label: [{ path: "indent",
     spans: [span(" ".repeat(n))], drop: 0 }, ...row.label] } : row;
 }
@@ -221,7 +221,7 @@ export function shareCells(st: Settings, a: Accounting, sessPct: string,
 
 /** The document's `spending`, the pool paying other than the plan and
  * each row's figure of it (spending.ts), or null while the plan pays. */
-export function docSpending(fig: Dict): Spending | null {
+function docSpending(fig: Dict): Spending | null {
   const s = fig.spending;
   return isDict(s) && Object.hasOwn(PAYER_GLYPHS, String(s.kind))
     ? s as unknown as Spending : null;
@@ -643,7 +643,7 @@ export function rootDrawn(place: Place, live: Live, phase: Phase,
 
 /** The workspace parts the tree's root draws on its label (treeOf), which
  * the 💳 row then leaves out: 📦 the project, 🌿 the branch, 🔀 the PR. */
-export const ROOT_WORKSPACE: readonly string[] = ["workspace.project",
+const ROOT_WORKSPACE: readonly string[] = ["workspace.project",
   "workspace.branch", "workspace.pr"];
 
 /** The band's four rows from a status figures document. */
@@ -724,7 +724,7 @@ function accountPieces(st: Settings, fig: Dict, hide: readonly string[],
  * is too wide for its row: 🎨, 🔀, 📁, the credits (⛅ 🎁 💵 💸 🎫, every
  * piece under `credits`, together), 📅, 🕐, then the windows' 🔜.  What is
  * left after them all is cut with `…`. */
-export const ACCOUNT_SHED: readonly string[] = ["workspace.style",
+const ACCOUNT_SHED: readonly string[] = ["workspace.style",
   "workspace.pr", "workspace.dir", "credits", "clock.date", "clock.time",
   "plan.reset"];
 
@@ -855,7 +855,7 @@ export function footerParts(text: string): string[] {
  *   MODE_CYCLE, "-- INSERT -- (shift+tab to cycle)" or "-- INSERT --";
  *   the pill and FOOTER_JOIN before anything else, "-- INSERT -- 2 shells".
  */
-export function pillWidth(st: Settings, hint: string, pill: string): number {
+function pillWidth(st: Settings, hint: string, pill: string): number {
   if (!pill || hint.includes(pill)) return 0;
   const glyph = pill.slice(0, pill.indexOf(" ") + 1);
   if (hint.includes(pill.slice(glyph.length))) {
@@ -882,11 +882,11 @@ export function modeOfHint(hint: string): string | undefined {
 }
 
 /** The modes shift+tab steps through, in order. */
-export const MODE_CYCLE_ORDER: readonly string[] =
+const MODE_CYCLE_ORDER: readonly string[] =
   ["default", "acceptEdits", "plan", "auto"];
 
 /** The help that follows the mode's pill, joined to it by a space. */
-export const MODE_CYCLE = "(shift+tab to cycle)";
+const MODE_CYCLE = "(shift+tab to cycle)";
 
 /** What Claude Code puts between its footer line and a hook's tail. */
 export const FOOTER_JOIN = " · ";
@@ -903,7 +903,7 @@ export const MODE_PILLS: Readonly<Record<string, string>> = {
 /** The columns Claude Code cuts the footer's tail short of a row's end. */
 export const TAIL_CUT = 1;
 /** U+2800, a blank cell that is not whitespace, so no trim takes it. */
-export const TAIL_BLANK = "⠀";
+const TAIL_BLANK = "⠀";
 
 /** The rule `band-rule` draws as the band's first row above the prompt:
  * `─` across `cols`, the columns the band's tree is laid out in, and its

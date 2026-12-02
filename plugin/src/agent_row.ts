@@ -40,12 +40,13 @@ import type { Payer } from "./spending.ts";
 import type { TreeTask } from "./subagent_tasks.ts";
 import type { Piece, Row } from "./grid.ts";
 
-export const A_STATE_W = 2, A_TICK_S = 5.0;
+export const A_STATE_W = 2;
+const A_TICK_S = 5.0;
 // The 🤖 state trades its rate for how long the agent has been quiet; see
 // renderDoing.
-export const A_SILENT_S = QUIET_S, A_SILENT_WARN_S = QUIET_WARN_S;
+const A_SILENT_S = QUIET_S, A_SILENT_WARN_S = QUIET_WARN_S;
 // The blanks between the label's name, branch and activity.
-export const A_LABEL_GAP = 2;
+const A_LABEL_GAP = 2;
 
 // ════════════════════════════════════════════════════════════════════════════
 // Reading the prepared records.
@@ -82,7 +83,7 @@ function msToS(v: unknown): number | null {
 }
 
 /** The task dicts that draw a row: a dict with a true id. */
-export function hasId(t: unknown): t is Dict {
+function hasId(t: unknown): t is Dict {
   return isDict(t) && pyTruthy(t.id);
 }
 
@@ -92,7 +93,7 @@ export function hasId(t: unknown): t is Dict {
 
 /** Tokens a second over the task's samples, A_TICK_S apart; null unless
  * running with two samples toFloat reads. */
-export function tokenRate(samples: unknown, s: TaskStatus): number | null {
+function tokenRate(samples: unknown, s: TaskStatus): number | null {
   if (s.kind !== "running" || !Array.isArray(samples) || samples.length < 2) {
     return null;
   }
@@ -112,7 +113,7 @@ function phaseSpan(phase: string): Span {
 
 /** How many background tasks of `kind` the agent has not heard the end
  * of; 0 once it stopped, its tasks stopping with it. */
-export function backgroundCount(s: TaskStatus, usage: unknown,
+function backgroundCount(s: TaskStatus, usage: unknown,
   kind: string): number {
   if (stopped(s)) return 0;
   return uaList(usage, "background").filter((b) => b[1] === kind).length;
@@ -120,7 +121,7 @@ export function backgroundCount(s: TaskStatus, usage: unknown,
 
 /** Seconds from the earlier of `first` and startTime to now, or to `end`;
  * null with neither start. */
-export function agentElapsed(startMs: unknown, now: number | null,
+function agentElapsed(startMs: unknown, now: number | null,
   end: number | null = null, first: number | null = null): number | null {
   const starts = first === null ? [] : [first];
   const s = msToS(startMs);
@@ -157,7 +158,7 @@ export function runningParents(prepared: readonly Prepared[]): Set<string> {
 
 /** The epoch the agent of status `s` entered the state `lc.mode` names,
  * or null. */
-export function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
+function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
   task: unknown = null): number | null {
   switch (s.kind) {
     case "running": {
@@ -181,7 +182,7 @@ export function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
 /** What the agent of status `s` is doing at `now`, and for how long: the
  * mode mark, then the time since stateSince, or 🤖's rate while its
  * records keep landing. */
-export function renderDoing(st: Settings, s: TaskStatus, lc: Lifecycle,
+function renderDoing(st: Settings, s: TaskStatus, lc: Lifecycle,
   usage: unknown, rate: number | null, now: number,
   task: unknown = null): Span[] {
   const mode = lc.mode;
@@ -251,7 +252,7 @@ export function inheritedEtas(prepared: readonly Prepared[]):
 
 /** The widest 📨, 🤏, 💻 and 📡 cells over the rows, each 0 where no row
  * draws one, so a count any row needs keeps its column on every row. */
-export type PanelWidths = {
+type PanelWidths = {
   readonly inbox: number;
   readonly compact: number;
   readonly shells: number;
@@ -411,7 +412,7 @@ function spendOn<C extends { readonly [key: string]: readonly Span[] }>(
 }
 
 /** Options for building one agent Row (live tree or stamped receipt). */
-export type AgentRowOpts = {
+type AgentRowOpts = {
   readonly limits: Limits;
   readonly now: number;
   readonly eta: Eta;

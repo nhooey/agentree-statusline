@@ -537,7 +537,7 @@ export function parseJson(text: string): unknown {
 }
 
 /** What stableJson writes beyond its defaults. */
-export type StableJsonOptions = {
+type StableJsonOptions = {
   /** Each object's keys in cmpStr's order, not as they were set. */
   readonly sortKeys?: boolean;
   /** The keys whose whole numbers are written as floats, with ".0"; ""

@@ -16,7 +16,7 @@ import { expanded, joined } from "./shell_log.ts";
  * (`value`), its quotes taken off and its escapes read, with any
  * expansion, `$…` or a backquote, left as written; `plain` where it has
  * no expansion and no unquoted glob character. */
-export type Word = {
+type Word = {
   readonly kind: "word";
   readonly raw: string;
   readonly value: string;
@@ -27,7 +27,7 @@ export type Word = {
 
 /** A control operator (`&&`, `||`, `|`, `|&`, `;`, `;;`, `&`, `(`, `)`)
  * or a line break, `\n`. */
-export type Op = {
+type Op = {
   readonly kind: "op";
   readonly op: string;
   readonly at: number;
@@ -37,7 +37,7 @@ export type Op = {
 /** A redirection operator, with its file descriptor where one is written
  * (`2>`, `2>&`, `&>`, `>>`, `<`); `out` where it redirects output.  Its
  * target is the next word. */
-export type Redirect = {
+type Redirect = {
   readonly kind: "redirect";
   readonly op: string;
   readonly out: boolean;
@@ -230,7 +230,7 @@ export function shellWords(s: string): Token[] | null {
 /** What a background task's command is drawn as: `text`, the command
  * short, and `dirs`, the folders the `cd`s lifted off its head change to,
  * in order, each as written (shortCommand). */
-export type ShortCommand = {
+type ShortCommand = {
   readonly text: string;
   readonly dirs: readonly string[];
 };

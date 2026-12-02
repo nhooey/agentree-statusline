@@ -117,7 +117,7 @@ async function branchApart($: $, cwd: string, sessionRoot: string):
  * alone: a `.git` directory, or a
  * `gitdir:` file in a linked worktree, and HEAD beside it; a detached HEAD
  * is its commit's first seven digits.  `['', '']` outside a checkout. */
-export async function gitHead($: $, path: string): Promise<[string, string]> {
+async function gitHead($: $, path: string): Promise<[string, string]> {
   let d = path.replace(/\/+$/, '')
   while (d) {
     const dot = d + '/.git'

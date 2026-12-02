@@ -27,9 +27,6 @@
 // and none carries a variation selector.  docs/glyphs-and-terminals.md for the
 // rule and the one-line test for a new glyph.
 // ════════════════════════════════════════════════════════════════════════════
-export const E_HUMAN = "👤💬";       // chat row prefix — user.  U+1F464, Unicode 6.0, single
-                                     // codepoint, two columns.
-export const E_BOT = "🤖";           // chat row prefix — assistant
 export const E_PROJ = "📦";          // project name
 export const E_DIR = "📁";           // pwd
 export const E_BG_DIR = "📂";        // the folder a background task's command changes
@@ -229,14 +226,14 @@ export const E_COWORK = "🤝";       // `seven_day_cowork`: working together.
 // has.  Each MARKS a figure rather than naming a metric, so each is emitted
 // bare and lets its field's padding supply the column of air, exactly as
 // 🔜 does on the same rows.  Column 3 takes the first two of them, for
-// the same pair of scopes on a different bill -- see E_READ.
+// the same pair of scopes on a different bill (📖/📝).
 //
 // The first two are the cost line's own row marks rather than new ones:
-// E_ROW_PROMPT and E_ROW_TOTAL below ARE these.  One quantity, one glyph,
+// 🎤 and 🎮 mark both readouts.  One quantity, one glyph,
 // wherever it is printed — two glyphs would give the two readouts two
 // vocabularies for one pair of figures, and the reader would learn both.
 export const E_TURN = "🎤";          // the turn just answered.  Not 💬, which is already
-                                     // spoken for: E_HUMAN and E_BOT carry a LITERAL 💬 in
+                                     // spoken for: 💬 is reserved for chat prefixes in
                                      // column 1, so one picture would mean "a line of chat"
                                      // on the left of the row and "the last turn" on the
                                      // right.  Nothing else here has two meanings, and 💬
@@ -265,8 +262,8 @@ export const E_SESSION = "🎮";       // this session, summed.  A controller, b
                                      // codepoint, Emoji_Presentation=Yes, EAW W, inside
                                      // EAW_WIDE.
                                      //
-                                     // E_ROW_TOTAL is this, so the cost line's total row
-                                     // wears it too — one quantity, one glyph.
+                                     // The cost line's total row wears this too — one
+                                     // quantity, one glyph.
 export const E_ACCT = "💳";          // the whole account.  A card because the figure is
                                      // what the SUBSCRIPTION has been drawn down by, and a
                                      // subscription is not bounded by this machine:
@@ -290,77 +287,6 @@ export const E_ACCT = "💳";          // the whole account.  A card because the
                                      // file trusts, the second puts a second picture of a
                                      // tally one row under 🎮, which is the misread that
                                      // keeps 📆 off the weekly row.
-
-export const E_READ = "📖";          // of ONE prompt's cost, the share that went on
-                                     // re-reading the conversation so far -- cache_read, at
-                                     // 0.1x a fresh token.  It is what the transcript
-                                     // charges simply for still being there, and it is the
-                                     // only component /compact can remove.  Measured over
-                                     // this file's own sessions it swings from 8٪ to 57٪ of
-                                     // a turn, and the two most expensive turns in one
-                                     // session sat at opposite ends of that spread -- which
-                                     // is the whole case for the cell.  It says whether
-                                     // shrinking the context would buy anything BEFORE you
-                                     // spend a compaction finding out.
-                                     //
-                                     // A SHARE OF THE TURN, not of the plan window, even
-                                     // though the cell it sits in is a window cell.  The
-                                     // window form cannot be drawn: the
-                                     // largest such turn on record spent $1.46 re-reading,
-                                     // which is 0.25٪ of a 5-hour window and 0.08٪ of a
-                                     // weekly one, and this field is the three WHOLE columns
-                                     // 💳 uses.  Both would render "0٪" -- blank in effect
-                                     // at every magnitude that matters.  Two decimals would
-                                     // fit neither: they need eight columns where C_LIM_TOT
-                                     // has seven, and widening it would unstack the cost
-                                     // row from the totals row under it.  The share is a
-                                     // whole number in the same three columns, and it is
-                                     // the figure the decision turns on anyway -- what you
-                                     // would reclaim, as a fraction of what you just paid.
-                                     //
-                                     // An open book because the quantity is the
-                                     // conversation being read AGAIN, and because 🔁 means
-                                     // re-send: one glyph per direction.  U+1F4D6, Unicode
-                                     // 6.0, single codepoint, Emoji_Presentation=Yes, EAW W,
-                                     // inside EAW_WIDE.
-
-export const E_WRITE = "📝";         // same denominator, the other component:
-                                     // cache_creation, at 2x.  This is the turn's OWN new
-                                     // material being cached -- tool results, files read,
-                                     // the prefix the next request will re-read -- which is
-                                     // why it belongs UNDER 📖 rather than beside it.
-                                     // /compact does not touch it, so a turn reading 📝 55٪
-                                     // is one where compacting would save almost nothing
-                                     // however large the context looks.  What the pair does
-                                     // not account for is output, which is neither and
-                                     // cannot be reclaimed at all.
-                                     //
-                                     // It takes the 🪫 row because a share of a turn does
-                                     // not vary by window: the read share printed on both
-                                     // rows would spend the second slot restating the
-                                     // first.  The two rows carry the two halves instead,
-                                     // which is the only arrangement in which both slots
-                                     // say something.
-                                     //
-                                     // U+1F4DD, Unicode 6.0, single codepoint,
-                                     // Emoji_Presentation=Yes, EAW W, inside EAW_WIDE.
-                                     //
-                                     // BOTH HEAD A STATUS-LINE ROW AS WELL: column 3, to
-                                     // the left of the limits,
-                                     // is the pair read at two scopes -- 🎤 the turn just
-                                     // answered, 🎮 the session summed -- in the shape of
-                                     // the column beside it, so the eye that has learned
-                                     // "🎤 then 🎮, narrow then wide" on column 4 reads
-                                     // column 3 without being taught.  The cost line
-                                     // carries the turn's pair alone, in a half-cell it
-                                     // has spare; the session's has nowhere to go there,
-                                     // because its totals row spends that half on 💳.
-                                     // The status line is where the session figure lives,
-                                     // and it is the one that says whether this SITTING,
-                                     // not this prompt, is paying to re-read itself.  See
-                                     // renderCacheShare.
-
-export const E_COSTLINE = "📊";      // prefix of the prompt-cost row
 
 export const E_HUNDRED = "💯";       // stands in for the "100" of "100٪" on a limit row.
                                      // 100 is the one reading of that field which means the
@@ -392,12 +318,12 @@ export const E_HUNDRED = "💯";       // stands in for the "100" of "100٪" on 
                                      // cell.  Glyph rule 2 rules it out, the same rule that
                                      // rules out 🗨.
                                      //
-                                     // It narrows exactly one field.  LIM_FIG_W cannot
+                                     // It narrows exactly one field.  The 4-column limit field cannot
                                      // follow it down, because limitPct spends three
                                      // characters at EVERY magnitude -- "5.4" and ".38" as
                                      // much as "100" -- so drawing the hundreds case as a
                                      // glyph leaves the widest percentage where it is.  What
-                                     // narrows is LIM_ACCT_W: the account figure is a whole
+                                     // narrows is the account field: the account figure is a whole
                                      // number, so with 100 drawn rather than spelled its
                                      // widest reading is "99٪", three columns.  The glyph is
                                      // what makes that field a column narrower than the two
@@ -709,44 +635,17 @@ export const RAMPS = {
 // Tunables.
 // ════════════════════════════════════════════════════════════════════════════
 export const MAX_LINE = 165;         // fallback row width when the terminal will not say
-export const MARK_SP = " ";          // what sits between a column-4 mark and its value.
-                                     // A space by default, "" under --no-mark-spacing.
-                                     //
-                                     // Everything in column 4 is right-aligned in a field
-                                     // exactly as wide as its own widest reading, so with
-                                     // this empty a full-width value TOUCHES the mark that
-                                     // labels it and the column takes four fewer columns —
-                                     // one per field.  That is the tighter readout and it is
-                                     // not the default, because the touching is the part
-                                     // people disagree about: 🎤.98٪ is one token to some
-                                     // eyes and a run-on to others, and the four columns it
-                                     // saves only matter on a narrow terminal.
-                                     //
-                                     // A literal space and not a wider field, which is the
-                                     // other way to open the gap and the worse one: widening
-                                     // the field would put the slack INSIDE the alignment,
-                                     // where a short reading would swallow it and the gap
-                                     // would come and go with the value.  A space is a space
-                                     // on every reading.
-                                     //
-                                     // Read from the Settings at render time, so the
-                                     // mark-spacing option can close it — see the four
-                                     // constants it drags along.
-export const COL3_TIGHT_W = 14;      // column 3 with MARK_SP empty: a row mark and its
-                                     // space, then 🎤 and 🎮 each ahead of SHARE_FIG_W,
+export const COL3_TIGHT_W = 14;      // column 3 with mark spacing empty: a row mark and its
+                                     // space, then 🎤 and 🎮 each ahead of a 3-column share,
                                      // divided by one space.  Each of its two fields grows
-                                     // by len(MARK_SP).
-export const COL4_TIGHT_W = 30;      // column 4 with MARK_SP empty; each of its four fields
-                                     // grows by len(MARK_SP).  It follows LIM_ACCT_W: one
+                                     // by the mark spacing width.
+export const COL4_TIGHT_W = 30;      // column 4 with mark spacing empty; each of its four
+                                     // fields grows by the mark spacing width.  One column
                                      // short, and ⌛ and 🪫 overrun the column by one while
                                      // an empty 🔋 cell does not, so the 🔋 row's tail sits
                                      // a column right of the rows around it.
-export const LINE3_TIGHT = 114;      // LINE3_RESERVED at COL3_TIGHT_W + COL4_TIGHT_W, measured
-export const LINE3_RESERVED = 114;   // columns the non-pwd segments of line 3 occupy.
-                                     // Measured, not estimated: shrink a column and this follows it
-                                     // down, or the pwd is held that many columns shorter
-                                     // than the line can afford whenever the width is
-                                     // unknown.
+export const LINE3_TIGHT = 114;      // columns the non-pwd segments of line 3 occupy at
+                                     // COL3_TIGHT_W + COL4_TIGHT_W, measured.
 
 export const RATE_TICK_S = 5.0;      // seconds between two samples of 🧩's total for the
                                      // 🛫 rate, and RATE_SAMPLES the samples kept: the
@@ -762,75 +661,6 @@ export const VAL2_W = 6;             // the second field — one wider, because 
                                      // it, so output tokens, the cache rate and the context
                                      // percentage right-align down the column.
 export const PAIR_GAP = 2;           // between two metrics sharing one cell (⌛ and 🕐)
-export const LIM_PCT_W = 4;          // the widest a limit percentage draws: three characters
-                                     // of figure plus the ٪ — see limitPct for why three is
-                                     // enough and why the column it saves goes to "100".
-export const LIM_FIG_W = 4;          // the field each of the three marks right-aligns its
-                                     // value in, on all three rows of column 4.  EXACTLY as
-                                     // wide as the widest thing that can land in one —
-                                     // LIM_PCT_W above, and durFmt's four at digits=3 — so
-                                     // a full-width value touches its mark and nothing is
-                                     // spent holding it off.
-                                     //
-                                     // FOUR IS SET BY THE SUB-1 READING and by nothing
-                                     // else: ".01٪" and "100" are the only shapes that
-                                     // reach it, and the first is three characters of
-                                     // figure at a magnitude where two would do.  It is the
-                                     // same four under --subscript-decimals, where the
-                                     // leading zero comes back and ".01٪" is drawn "0₀₁٪";
-                                     // the block note there has the sweep.  Three costs a
-                                     // digit of precision below 1٪, in both forms equally,
-                                     // and that is the trade — not a glyph, and not a
-                                     // probe.
-                                     //
-                                     // Not five, one wider than any reading, which would
-                                     // put a blank column between every mark and every
-                                     // figure on every row.  That column would be bought
-                                     // for the space it leaves in front of the NEXT mark,
-                                     // and the single space between fields already buys
-                                     // that; the mark and the figure it labels would be
-                                     // paying for the gap after them.
-                                     //
-                                     // Right-aligned and not left, which is the other way to
-                                     // close the gap and the wrong one: the values have to
-                                     // stack.  Right-alignment lands the last character of
-                                     // every reading on one column, so the ٪ of a
-                                     // percentage sits under the m/h/d of a duration on the
-                                     // ⌛ row — a units rule down the column, not three
-                                     // figures that happen to start together.  The cost is a
-                                     // leading blank on short readings ("💳 44٪"), which is
-                                     // the alignment, not slack.
-export const LIM_ACCT_W = 4;         // field 3 only — 💳 the account, and 🔧 above it.
-                                     // Four, as wide as the fields beside it, for 🔧: a
-                                     // duration below ten spends four with its decimal,
-                                     // "1.9h", and at three 🔧 would round it to "2h"
-                                     // while ⛳, 🤖 and 🚦 keep theirs.  💳 alone could
-                                     // afford three:
-                                     //
-                                     // A percentage there spends two characters because the
-                                     // account figure is a WHOLE NUMBER at both sources: the
-                                     // menu-bar app stores integers and Claude Code's payload
-                                     // has only ever been observed at whole values (see
-                                     // limitPct).  0 to 99 is two characters exactly, and
-                                     // 100 is not printed at all — E_HUNDRED draws it.  So
-                                     // 💳 would lose nothing at three, unlike 🎤 and 🎮,
-                                     // whose figures are ratios this program computes and are
-                                     // fractional for real.  💳 keeps its two digits and
-                                     // right-aligns, so its ٪ still lands under 🔧's unit.
-export const SHARE_FIG_W = 3;        // column 3's two fields, 🎤 and 🎮 ahead of a 📖 or 📝
-                                     // share.  Three, because the figure is a whole percent
-                                     // of a bill: turnShares rounds it once and the cost
-                                     // line's shareHalf already draws it in three, so this
-                                     // is the same reading in the same width on both
-                                     // readouts.  "99٪" is the widest that is spelled; a
-                                     // share at or over 99.5 is drawn 💯 in the same three,
-                                     // exactly as LIM_ACCT_W's account figure is.  Not
-                                     // LIM_FIG_W, though the column is shaped like its
-                                     // neighbour's: that fourth column exists for ".01٪",
-                                     // a sub-1 reading these shares never take -- a
-                                     // fraction of a percent of one prompt's cost is not a
-                                     // figure anyone acts on, and rounding it to 0 says the
-                                     // same thing in fewer columns.
 export const SEG_GAP = 4;            // columns between adjacent grid cells
 export const SEG_RULE = "|";         // the divider drawn inside that gap, at wide enough
                                      // widths.  ASCII, and not U+2502, which is what a box
@@ -970,12 +800,12 @@ export const G = 1000000000;
 // then the value field.
 //
 // That middle column is not the same thing on every cell, and the difference is
-// why MARK_SP reaches some of them and not others.  On 🧠 💰 🔋 🪫 ⌛🤖 and 🔧
+// why mark spacing reaches some of them and not others.  On 🧠 💰 🔋 🪫 ⌛🤖 and 🔧
 // it holds a SIGN -- "+" on the per-prompt row, a blank on the totals row
 // directly beneath it -- and that is content, not spacing: close it and the two
 // rows stop stacking digit under digit, which is the one alignment this readout
 // exists to hold.  On 🧩 and 🎯 there is nothing in it at all, so those
-// two follow the status line's MARK_SP and give the column back under
+// two follow the status line's mark spacing and give the column back under
 // --no-mark-spacing.
 // So does the 💳 that divides the two halves of a totals-row limit cell, which
 // is a mark like any other -- see C_LIM_TOT.  📅 and 🕐 carry S_DATE/S_TIME's
@@ -988,43 +818,18 @@ export const G = 1000000000;
 // the same question the other way.  One readout arguing for the tight form
 // while the other defaults to the spaced one would be the inconsistency, not
 // either form.
-export const C_TOK_TIGHT = 13;       // 🧩 + "▴627k ▾627k" with MARK_SP empty
-export const C_CACHE_TIGHT = 5;      // 🎯 + "97٪" with MARK_SP empty
-export const C_LIM_TOT_TIGHT = 6;    // " 💳99٪" with MARK_SP empty
+export const C_TOK_TIGHT = 13;       // 🧩 + "▴627k ▾627k" with mark spacing empty
+export const C_CACHE_TIGHT = 5;      // 🎯 + "97٪" with mark spacing empty
+export const C_LIM_TOT_TIGHT = 6;    // " 💳99٪" with mark spacing empty
 
-// Columns the CLI indents each line of a Stop message by, the box's
-// "  ⎿  ": read off a pasted row, by counting how far its 📊 sat from the
-// screen's left edge.  It appears nowhere in the hook payload and cannot be
-// measured from here.
-export const C_CHROME_CONT = 5;
-
-// One glyph per row type, riding immediately right of the 📊 that marks the
-// block.  📊 says "this is the cost line"; these say WHICH cost line, so the
-// three rows can be told apart at a glance without reading the words —
-// 🎤 a prompt the user typed, 🎮 the running tally, 🤏 the context pinched down.
-//
-// All three are Emoji_Presentation=Yes, chosen for that and not only for
-// meaning: a codepoint that defaults to TEXT presentation is drawn one column
-// wide by some terminals and two by others, which is the whole reason the
-// width profiles exist.  Anything picked for this slot must clear that bar,
-// or it buys a per-terminal alignment bug for a picture.
-// The first two are ALIASES, not copies.  The status line's column 4 marks
-// the same two scopes with the same two glyphs, and a second literal here
-// would be a second place for them to drift apart.
-export const E_ROW_PROMPT = E_TURN;                 // 🎤  the prompt just answered
-export const E_ROW_TOTAL = E_SESSION;                 // 🎮  the session tally
+// Row-type glyph for compaction, beside E_TURN (🎤) and E_SESSION (🎮).
 export const E_ROW_COMPACT = "🤏";          // 🤏  the compaction
 // The agent panel's tree, which Claude Code draws before every agent row.
 // These break rule 2 in docs/glyphs-and-terminals.md on purpose: they are
 // Ambiguous, and they are the panel's own glyphs, drawn one column wide.
-// The panel does not copy the tree; the grid counts Claude Code's
-// chrome toward a row's width instead (PANEL_CHROME), so its width still
-// matters.  Named E_* so probe-advance.sh measures them.
+// Named E_* so probe-advance.sh measures them.
 export const E_TREE_NODE = "◯";        // ◯  an agent
-export const E_TREE_OPEN = "⏺";        // ⏺  an agent whose children are showing: the
-                                       //    panel expands only the selected row
 export const E_TREE_MID = "├";         // ├  a child with a sibling after it
-export const E_TREE_END = "└";         // └  the last child
 export const E_TREE_BAR = "│";         // │  an ancestor whose siblings go on below
 // The band's tree of threads above the prompt, which the plugin draws in each
 // row's label (band_tree.ts).  Ambiguous too, and drawn one column wide.
@@ -1134,10 +939,6 @@ export const E_MODE_ETA = E_ETA;                 // ⛳  paused on nothing it ca
 // and U+2800, the empty cell, keeps the gauge's width at a zero share.
 export const E_GAUGE = "⠀⠄⠆⠦⠶";
 export const GAUGE_W = 2;
-export const E_ROW_AGENTS = E_KIND_OTHER;                 // 🤖  the status line's row of
-                                                          // agent spend the 🎤 row cannot carry.  The
-                                                          // panel and the band never draw it, so 🤖
-                                                          // there is the kind alone.
 export const E_TURN_ID = "🔖";              // 🔖  the receipt's turn tag: which turn the
                                             // rows below it bill.  Wide, one code point,
                                             // Unicode 6.
@@ -1277,7 +1078,7 @@ export const PAD_PROFILES = ["iterm", "tmux"];
 // measure by parsing the E_* constants out of spec.ts, so a glyph named
 // anything else is a glyph nobody measures.
 //
-// NOTHING IS RECLAIMED.  The switch does not narrow LIM_FIG_W from 4 to 3.
+// NOTHING IS RECLAIMED.  The switch does not narrow the 4-column limit field from 4 to 3.
 // What sets that field is the widest thing that can land in it, and swept across every
 // hundredth of a percent the widest is FOUR columns in both forms and for the
 // same reason:
@@ -1315,7 +1116,6 @@ export const E_SUB_DIGITS = "₀₁₂₃₄₅₆₇₈₉";
 // these has been probed; see "Open issues" in docs/development.md.  visWidth
 // calls them one, as it does every codepoint outside its wide tables.
 export const E_SUP_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-export const SUB_DEC = false;
 
 // A mean Gregorian month, 365.25/12 days.  Months are the one unit here with
 // no fixed length, and averaging is the only answer that does not depend on

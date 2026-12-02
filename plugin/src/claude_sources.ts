@@ -73,12 +73,12 @@ export const NO_LIMITS: Limits = {
 
 /** SIDE_WINDOW_FIELDS: the fields of the weekly windows beside the plan's
  * pair, the Fable one's and the others'. */
-export const SIDE_WINDOW_FIELDS = (Object.keys(NO_LIMITS) as
+const SIDE_WINDOW_FIELDS = (Object.keys(NO_LIMITS) as
   (keyof Limits)[]).filter((f) => /_(pct|reset)$/.test(f) &&
   !/^(session|weekly)_/.test(f));
 
 // NamedTuples compare by value; these are records, so by field.
-export function limitsEqual(a: Limits, b: Limits): boolean {
+function limitsEqual(a: Limits, b: Limits): boolean {
   return (Object.keys(NO_LIMITS) as (keyof Limits)[])
     .every((k) => a[k] === b[k]);
 }
@@ -100,7 +100,7 @@ export type PreparedClaudeReading = {
 // "%.6f" without its trailing zeros.  toFixed and "%.6f" agree but on an
 // exact tie, which toFixed rounds up and "%.6f" to even: a figure that is
 // an odd number of 128ths, 0.0078125 say.
-export function pct(value: unknown): string {
+function pct(value: unknown): string {
   let n: number | null;
   if (typeof value === "number") n = value;
   else if (typeof value === "string") n = parseFloatText(value);
@@ -124,7 +124,7 @@ export function pct(value: unknown): string {
 
 // Legacy Claude STAMP_FMT strings are parsed as local wall time, and so
 // written as it.
-export function reset(value: unknown): string {
+function reset(value: unknown): string {
   if (value === null || value === undefined) return "";
   const t = typeof value === "number" ? value
     : typeof value === "string" ? parseFloatText(value) : null;
@@ -234,7 +234,7 @@ export function statusSourceContext(spec: string, session: string,
 // The Claude Usage Tracker's store.
 // ════════════════════════════════════════════════════════════════════════════
 
-export const APPLE_EPOCH = 978307200;  // 2001-01-01 UTC, in Unix seconds.
+const APPLE_EPOCH = 978307200;  // 2001-01-01 UTC, in Unix seconds.
                                        // Every timestamp in a macOS app's
                                        // own store is in this epoch.
 
@@ -260,7 +260,7 @@ function stampEpoch(s: string): number | null {
 
 // A carried time back as a Unix epoch, whichever way it was carried: a
 // number, a number as text, or a STAMP_FMT stamp.
-export function asEpoch(v: unknown): number | null {
+function asEpoch(v: unknown): number | null {
   if (typeof v === "boolean" || v === null || v === undefined) return null;
   if (typeof v === "number") return v;
   if (typeof v === "string") {
