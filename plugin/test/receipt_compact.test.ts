@@ -1,8 +1,12 @@
 // A typed /compact's receipt: its own record found after its boundary
-// (compactCommand), and its row (compactRow).
+// (compactCommand), its row (compactRow), and where that row joins the
+// next turn's receipt (receiptJoined).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compactCommand, compactRow, rowLines } from "../src/receipt.ts";
+import {
+  COMPACTS_KEEP_S, compactCommand, compactRow, compactsHeld, compactsStale,
+  compactsTaken, receiptJoined, rowLines, unwrittenCompactKey,
+} from "../src/receipt.ts";
 import { settings } from "../src/formatting.ts";
 import { E_IDLE, E_PHASE_DONE, E_ROW_COMPACT } from "../src/spec.ts";
 
@@ -78,3 +82,78 @@ test("the /compact receipt is one dim row: 🤏 🏁 its label, ~💰, 🧩 and 
     // Hidden with the turn scope.
     assert.deepEqual(rowLines(st, row, 150, ["turn"], 2), []);
   });
+
+test("the /compacts' rows join a turn's receipt after its own rows, before " +
+  "its blank row and tag line", () => {
+  const l = (scope: string, text: string) => ({ scope, text });
+  const c1 = l("turn", "🤏 1");
+  const c2 = l("turn", "🤏 2");
+  assert.deepEqual(receiptJoined([l("session", "🎮"), l("turn", "🎤"),
+    l("blank", " "), l("tag", "🔺🔖")], [c1, c2]),
+  [l("session", "🎮"), l("turn", "🎤"), c1, c2, l("blank", " "),
+    l("tag", "🔺🔖")]);
+  // With no tag line, at the end; with none to join, the receipt as it was.
+  assert.deepEqual(receiptJoined([l("turn", "🎤")], [c1]),
+    [l("turn", "🎤"), c1]);
+  assert.deepEqual(receiptJoined([l("turn", "🎤"), l("blank", " "),
+    l("tag", "🔺🔖")], []), [l("turn", "🎤"), l("blank", " "),
+    l("tag", "🔺🔖")]);
+});
+
+const owed = (boundary: string) => ({ boundary, compaction: {
+  label: "/compact (manual)", preTokens: 366000, outTokens: 15, secs: null } });
+
+test("the /compacts owed are the whole entries, the rest counted dropped",
+  () => {
+    const a = owed("2026-11-18T20:00:00.000Z");
+    assert.deepEqual(compactsHeld(undefined), { owed: [], dropped: 0 });
+    assert.deepEqual(compactsHeld({ owed: [a], saved_at: 1 }),
+      { owed: [a], dropped: 0 });
+    const bad = [{ boundary: "x" }, { ...a, compaction: { label: 1 } },
+      { ...a, compaction: { ...a.compaction, secs: "12" } }, null, 7];
+    assert.deepEqual(compactsHeld({ owed: [...bad, a] }),
+      { owed: [a], dropped: bad.length });
+    // An entry of another shape, as a bare list, holds none.
+    assert.deepEqual(compactsHeld([a]), { owed: [], dropped: 1 });
+  });
+
+test("the /compacts owed are kept COMPACTS_KEEP_S after they were written",
+  () => {
+    const now = 1_800_000_000;
+    assert.equal(compactsStale({ owed: [], saved_at: now - COMPACTS_KEEP_S },
+      now), false);
+    assert.equal(compactsStale({ owed: [],
+      saved_at: now - COMPACTS_KEEP_S - 1 }, now), true);
+    assert.equal(compactsStale({ owed: [] }, now), true);
+    assert.equal(compactsStale(null, now), true);
+  });
+
+test("a receipt takes the /compacts run before its turn's prompt, and " +
+  "leaves the rest owed", () => {
+  const before = owed("2026-11-18T20:00:00.000Z");
+  const after = owed("2026-11-18T20:05:00.500Z");
+  const prompt = "2026-11-18T20:05:00.400Z";
+  assert.deepEqual(compactsTaken([before, after], prompt),
+    [[before], [after]]);
+  // A boundary in the prompt's own millisecond was written before it.
+  const same = owed(prompt);
+  assert.deepEqual(compactsTaken([same, after], prompt), [[same], [after]]);
+  // A prompt's stamp that does not parse takes them all.
+  assert.deepEqual(compactsTaken([before, after], ""),
+    [[before, after], []]);
+  // A boundary that does not parse is taken, the rest as their stamps say.
+  const unparsed = owed("not a time");
+  assert.deepEqual(compactsTaken([unparsed, after], prompt),
+    [[unparsed], [after]]);
+});
+
+test("the keys no current version writes are `compacts` and those under " +
+  "`compact:` and `compact-command:`", () => {
+  for (const k of ["compacts", "compact:a", "compact-command:a"]) {
+    assert.equal(unwrittenCompactKey(k), true, k);
+  }
+  for (const k of ["compacts-kept", "compactsx", "receipt-compacts:a",
+    "compact", "receipts"]) {
+    assert.equal(unwrittenCompactKey(k), false, k);
+  }
+});

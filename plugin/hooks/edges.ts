@@ -32,6 +32,9 @@ import {
   nextSpell, payerOf, payingCredit, spendingKey, spendingOf, spendingStale,
 } from '../src/spending.ts'
 import { FOLDS_PREFIX, foldsStale } from '../src/band_tree.ts'
+import {
+  COMPACTS_PREFIX, compactsStale, unwrittenCompactKey,
+} from '../src/receipt.ts'
 import type { Credential } from '../src/spending.ts'
 import { decodeLimits, decodeTurn } from '../src/figures.ts'
 import { joinPath, toFloat } from '../src/exact.ts'
@@ -310,6 +313,22 @@ export async function statusDoc($: $, places: Places): Promise<Dict> {
     ...spending ? { spending } : {} }
 }
 
+// Every change to a session's owed /compacts (receiptCompactsKey), one
+// after another: each reads what is owed and writes it back changed, so a
+// filing, a receipt's taking and a session start's pruning never lose a
+// /compact between them, nor do two refreshes, one run on past its
+// readLimitMs (inTime).  A change that fails fails its caller alone; the
+// next goes on.
+let compactsChanging: Promise<unknown> = Promise.resolve()
+
+/** Runs `work`, a change to the owed /compacts, once every change before
+ * it has ended (compactsChanging). */
+export function compactsInTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = compactsChanging.then(work)
+  compactsChanging = done.catch(() => {})
+  return done
+}
+
 /** The store's entries kept per session, by their keys' prefix, each with
  * when it is past keeping: the spending (spendingKey) and the band tree's
  * folds (foldsKey). */
@@ -317,14 +336,28 @@ const SESSION_ENTRIES: readonly (readonly [string,
   (value: unknown, now: number) => boolean])[] = [
   [SPENDING_PREFIX, spendingStale], [FOLDS_PREFIX, foldsStale]]
 
+/** Drops `key` from `$.store` where `stale` says its value is past keeping
+ * at `now`. */
+async function dropStale($: $, key: string,
+  stale: (value: unknown, now: number) => boolean, now: number) {
+  if (stale(await $.store.get(key), now)) await $.store.delete(key)
+}
+
 /** Drop from `$.store` each session's entry past keeping at `now`
- * (SESSION_ENTRIES): the entries of sessions that have ended.  Run as a
- * session starts. */
+ * (SESSION_ENTRIES), and the /compacts owed a row on a receipt
+ * (receiptCompactsKey) past COMPACTS_KEEP_S, in turn with every other
+ * change to them (compactsInTurn): the entries of sessions that have
+ * ended.  Drop too the keys no current version writes
+ * (unwrittenCompactKey).  Run as a session starts. */
 export async function pruneSessions($: $, now: number): Promise<void> {
   for (const key of await $.store.keys()) {
-    const stale = SESSION_ENTRIES.find(([p]) => key.startsWith(p))?.[1]
-    if (stale && stale(await $.store.get(key), now)) {
+    if (unwrittenCompactKey(key)) {
       await $.store.delete(key)
+    } else if (key.startsWith(COMPACTS_PREFIX)) {
+      await compactsInTurn(() => dropStale($, key, compactsStale, now))
+    } else {
+      const stale = SESSION_ENTRIES.find(([p]) => key.startsWith(p))?.[1]
+      if (stale) await dropStale($, key, stale, now)
     }
   }
 }

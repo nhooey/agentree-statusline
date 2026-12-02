@@ -1,6 +1,6 @@
 # Layout and rendering
 
-The reference for everything the program draws: the rows above the prompt and under Claude Code's footer line, the receipt each turn, each subagent's run and each typed `/compact` leaves in the transcript, the subagent rows and the row a message from another agent is folded into.
+The reference for everything the program draws: the rows above the prompt and under Claude Code's footer line, the receipt each turn and each subagent's run leaves in the transcript, with a row on it for each typed `/compact`, the subagent rows and the row a message from another agent is folded into.
 Each section opens with a real render, then says what every cell is.
 The [legend](../README.md#legend) in the README names every glyph.
 
@@ -459,7 +459,7 @@ Hiding 🔋 (`*.plan.five_hour`), 🧠's share of the window (`*.context.share`)
 ## The receipt
 
 As a turn ends, the plugin stamps its receipt as the turn's closing line, in place of Claude Code's `✻ <word> for <duration>`: the rows whose `transcript` is set in `rows`, as they stood when it ended, frozen and dim, in their colours, then the turn's tag.
-Every turn's receipt has one shape: its rows as the band's tree draws them, each with its tree label (see [Labels](#labels)), 🎤's being `🎤 🏁 turn` and the first words of the prompt the turn answered.
+Every turn's receipt has one shape: its rows as the band's tree draws them, each with its tree label (see [Labels](#labels)), 🎤's being `🎤 🏁 turn` and the first words of the prompt the turn answered, then a row for each typed `/compact` it takes, which is no tree row ([A typed `/compact`](#a-typed-compact)), then the tag line.
 As the plugin ships that is 🎤 alone, since 🧵 and 🎮 stay live on screen.
 At 160 columns, from a cost document (`usage-dev figures tests/fixtures/figures/cost/10-turn-id.json --cols 160 --part receipt --inset 2 --right-edge 5 --plain`):
 
@@ -469,7 +469,8 @@ At 160 columns, from a cost document (`usage-dev figures tests/fixtures/figures/
 🔺🔖 8f37748e #12  💳 🔋  41٪  🪫  63٪  📅 2026-08-16  🕐 02:23:20
 ```
 
-A subagent's run and a typed `/compact` each get a receipt of their own, one row under the transcript's row of each ([A subagent's run](#a-subagents-run), [A typed `/compact`](#a-typed-compact)).
+A subagent's run gets a receipt of its own, one row under its task notification ([A subagent's run](#a-subagents-run)).
+A typed `/compact` gets one row on the receipt of the next turn, after that turn's own rows ([A typed `/compact`](#a-typed-compact)).
 
 With `rows: {agent: {transcript: true}, session: {transcript: true}}` it stamps 🧵 and 🎮 too, as the tree above the prompt stacks them: 🎮 the root, 🧵 under it and 🎤 under 🧵, 🧵 from a status document (the same with `--rows` set so and `--status tests/fixtures/figures/status/18-agents.json`):
 
@@ -601,7 +602,7 @@ An agent with no run filed, a shell's most often, is not logged.
 
 ### A typed `/compact`
 
-A `/compact` you type gets a receipt of its own: one dim row on the receipt's grid, at the turn scope, drawn under the `/compact` row of the transcript, while `rows.compact.transcript` is `true`, as it ships ([What a file holds](options.md#what-a-file-holds)).
+A `/compact` you type gets a row of its own: one dim row on the receipt's grid, at the turn scope, on the receipt of the next turn, after that turn's own rows and before its blank row and 🔺🔖 tag line, while `rows.compact.transcript` is `true`, as it ships ([What a file holds](options.md#what-a-file-holds)).
 A compaction that read 366k tokens, wrote a summary of about 4k and took 12 seconds, the figures the row's test in `plugin/test/receipt_compact.test.ts` gives, drawn with `compactRow` and `rowLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the test draws them at 150 columns, unpadded):
 
 ```
@@ -612,27 +613,37 @@ A compaction that read 366k tokens, wrote a summary of about 4k and took 12 seco
 - **The cells** are what the stamped receipt's 🎮 counts for the compaction, from its boundary's `compactMetadata` and its last summary: 💰 the tokens it read (`preTokens`) at the cache-read rate and the summary's tokens, estimated from its length, at the output rate; 🧩 ▴ `preTokens` weighted as a cache read and ▾ the summary's tokens; and ⌛ the boundary's `durationMs`, blank where it gives none.
   💰 is marked `~`, an estimate, as 🧵 marks its 💰 once it holds a compaction, since a compaction writes no usage record.
 
-The row the receipt is drawn under is Claude Code's `UserMessage` of the `/compact`, its text `/compact` with or without what it was told to keep.
-It carries no time and no duration, so the plugin matches it by its `requestId`, which it takes as the `uuid` of the `/compact`'s own record, `<command-name>/compact`, that Claude Code writes just after the boundary, its summary and a caveat.
-The receipt is filed under the session and the boundary's timestamp, and a second key, under the session and the record's `uuid`, leads to it.
-A `/compact` row that leads to no receipt draws nothing: a `/compact` still running, or one never filed.
+The row goes on the next turn's receipt because no place nearer the `/compact` is drawn again once its figures are known.
+Claude Code draws the `/compact`'s own `UserMessage` row only as it is typed, before the boundary lands some seconds later, and draws it again neither then nor on a resize.
+Its `⎿ Compacted` line passes through no `ui.render` component, so a plugin has nothing to draw under.
+The turn's closing line is drawn as the turn ends, so the receipt stamped then carries the row.
 
-The receipt is filed on a refresh, since a `/compact` raises no `turn.complete` of its own and its boundary lands some seconds after its row draws: for each `/compact (manual)` turn the fold shows with no receipt filed (`fileCompacts` in `plugin/hooks/register.tsx`).
-The refresh reads the transcript's last 4 MiB for the boundary and the `/compact` record after it (`compactCommand`), files the key that leads from the record's `uuid` and then the receipt, and only then marks the `/compact` done.
-A filing cut short between the two is filed whole on the next refresh of the same load.
+The row adds nothing to the receipt's other figures.
+🎤 bills the turn alone: the fold keeps a typed `/compact` as a compaction turn of its own, and 🎤 bills the last turn that is no compaction.
+🎮, and 🧵 where it is stamped, count that compaction turn once, as they count every turn, so the row is the part of them the compaction makes up.
 
+- **Filing.** A `/compact` raises no `turn.complete` of its own, so it is filed on a refresh: for each `/compact (manual)` turn the fold shows (`fileCompacts` in `plugin/hooks/register.tsx`), the refresh reads the transcript's last 4 MiB for the boundary and the `/compact`'s own record after it, `<command-name>/compact`, that Claude Code writes just after the boundary, its summary and a caveat (`compactCommand`).
+  It files the compaction's figures under the session id, after any filed before, by the boundary's timestamp.
+  Every change to what is filed, a filing, a receipt's taking or a session start's pruning, goes one after another, so none is lost.
+  An entry that is not a whole `/compact` is logged once and dropped, so it never reaches a receipt.
+- **Stamping.** The next receipt stamped in the session takes each `/compact` filed whose boundary came before its turn's prompt, and lays out their rows in the order they were filed, at the band's width, `hint-inset` columns in, as the turn's own rows are, under the hide paths as they stand then, so `--hide turn` leaves them out, as it leaves out 🎤.
+  The receipt then owes them no more, drawn or not; one typed after the turn's prompt waits for the receipt after.
+  A turn that stamps no receipt, as one interrupted before any request, leaves them for the next that does.
+  The receipt counts as filed once its value is written, so a failure after that still lets the `/compact`s it took go.
+  Where letting them go is what fails, the next receipt draws them again: a row drawn twice is the lesser evil beside one drawn nowhere.
+- **After the last turn.** A `/compact` after a session's last turn stays filed under the session id, so the first receipt after a restart, a `--resume` or a `--continue` of the session draws it.
+  With no turn after it, it is drawn nowhere, and the entry goes 31 days after it was last written, at a session start.
+  `/clear` and `--fork-session` start a new session id, so a `/compact` before either is drawn nowhere.
 - **Heard, or never filed.** Only a `/compact` the plugin heard is filed, one whose boundary a refresh finds after the load's first whole read of the session's transcript, while `rows.compact.transcript` is `true`.
   One already in the transcript at that read, or whose boundary lands with the option `false`, is marked done and never filed, so turning the option on draws none for it.
   A refresh whose transcript is not its session id's, as across a `/resume`, files nothing.
-- **The width.** None is laid out before the band has drawn and given its width; it waits for the refresh after.
-  The row is laid out at that width, `hint-inset` columns in, as the turn's receipt is, under the hide paths as they stand when it is filed, so `--hide turn` leaves it out, as it leaves out 🎤.
 - **Waiting.** A boundary whose record is not written yet is logged once and left for the next refresh, for up to 30 seconds (`receiptWaitMs`) from its stamp, then logged and given up.
   A boundary with an answer, a prompt or another boundary before any `/compact` record, or one past the last 4 MiB, is logged and given up.
 - **A failed write.** A write that fails is logged once and tried again each refresh for up to 30 seconds from its first failure, then logged and given up.
 
-`rows.compact.transcript` `false` draws none, those filed before too.
-An automatic compaction gets no row of its own: it has no `/compact` row, and it is billed in the receipt of the turn it landed in.
-The plugin's log says once, for each outcome of each `/compact` row, its `requestId` and the `/compact` it leads to, or none: `compact receipt: row … is the record of the /compact at …`.
+`rows.compact.transcript` `false` stamps none, those filed before it was set too.
+An automatic compaction gets no row of its own: it is billed in the receipt of the turn it landed in.
+The plugin's log names each `/compact` as it is filed, with its record's `uuid` (`compact receipt: the /compact at … filed for the next receipt, its record …`), and again as a receipt draws it (`compact receipt: the /compact at … stamped on the receipt of …`), with the first 8 characters of the turn's prompt id.
 
 ## The subagent rows
 
