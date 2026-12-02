@@ -39,7 +39,7 @@ import type { Span } from "./spans.ts";
 import {
   asciiDigits, charSlice, firstMax, fixed, intText, stripEnd, toFloat,
 } from "./exact.ts";
-import { etaFinish, threadMode } from "./claude_records.ts";
+import { etaFinish, squash, threadMode } from "./claude_records.ts";
 import type { AgentEta, EtaReport, Git, Transcript } from "./claude_records.ts";
 import { hidden } from "./grid.ts";
 import type { Piece } from "./grid.ts";
@@ -602,6 +602,14 @@ export function renderBackground(mark: string, n: number): Span[] {
 export function piece(path: string, text: string, colour: string | null = null,
   drop = 0, dim = false): Piece {
   return { path, spans: [span(text, colour, dim)], drop };
+}
+
+/** A thread's text after its name: two blanks then the text, dimmed,
+ * under `path`, `chat.progress` by default; none for no text. */
+export function progressPiece(text: string, path = "chat.progress"): Piece[] {
+  const t = squash(text).trim();
+  return t ? [{ path,
+    spans: [span("  "), span(t, null, true)], drop: 0 }] : [];
 }
 
 /** The clock's date, strftime("%Y-%m-%d") of localtime(now). */
