@@ -160,7 +160,7 @@ function billedFig(fig: Dict): Dict {
  * notification delivered as the turn ends is written as a turn of its own
  * that may never run, and the turn it follows is billed all the same.  A
  * turn an automatic compaction landed in is read as one (inTurns). */
-export function newestBilled(all: readonly Turn[], prompt = ""): boolean {
+function newestBilled(all: readonly Turn[], prompt = ""): boolean {
   const [turns] = inTurns(all, []);
   const i = receiptTurn(turns);
   if (i < 0 || !turns[i].calls || turns[i].compact || turns[i].agent) {
@@ -188,7 +188,7 @@ export interface TurnEnd {
  * Or "replaced": no call of its own and a later prompt in the same turn
  * slot, its turnPosition's turnIndex, as the full prompt that replaced
  * that one was written ~2 min on. */
-export function billedNothing(all: readonly Turn[], prompt: string,
+function billedNothing(all: readonly Turn[], prompt: string,
   end: TurnEnd | null = null): string {
   const [turns] = inTurns(all, []);
   const at = prompt ? turns.findIndex((t) => t.prompt_id === prompt) : -1;
@@ -213,6 +213,36 @@ export function turnKey(all: readonly Turn[]): string {
   if (i < 0) return "";
   const t = turns[i];
   return JSON.stringify([t.prompt_id, t.turn_index, t.ts, t.calls]);
+}
+
+/** One decision of the receipt-stamping poll: wait with the billed key
+ * read this round ("" if not yet billed), skip with a reason
+ * ("interrupted", "an API error", "replaced", or "late"), or stamp with
+ * the settled key. */
+export type StampStep =
+  | { readonly kind: "wait"; readonly key: string }
+  | { readonly kind: "skip"; readonly why: string }
+  | { readonly kind: "stamp"; readonly key: string };
+
+/** One pure step of the receipt-stamping poll: given the transcript's
+ * `turns`, the opening `prompt` ("" for any), how the turn ended (`end`),
+ * the billed key read on the previous round (`last`), and whether the
+ * wait deadline has passed (`late`), decides whether to wait, skip, or
+ * stamp. */
+export function stampStep(
+  turns: readonly Turn[],
+  prompt: string,
+  end: TurnEnd | null,
+  last: string,
+  late: boolean,
+): StampStep {
+  const billed = newestBilled(turns, prompt);
+  const none = billed ? "" : billedNothing(turns, prompt, end);
+  if (none) return { kind: "skip", why: none };
+  const key = billed ? turnKey(turns) : "";
+  if (key && (key === last || late)) return { kind: "stamp", key };
+  if (late) return { kind: "skip", why: "late" };
+  return { kind: "wait", key };
 }
 
 /** The plan reading's percentage as the plan cells take it, "" for

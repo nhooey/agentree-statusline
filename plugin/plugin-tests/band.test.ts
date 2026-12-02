@@ -4812,6 +4812,26 @@ test('a load stamps nothing while the last turn is still running',
     expect(logOf(w)).not.toContain('receipt stamped on load')
   })
 
+test('a load moves receipt-owed: keys out of the receipts index into receipt-owed',
+  async ($, on) => {
+    const w = world(on)
+    w.store.set('receipts', ['receipt:aaa', 'receipt-owed:sess0',
+      'receipt-owed:sess1', 'receipt-at:1000', 'receipt-owed:sess2',
+      'receipt-owed:sess1'])
+    w.store.set('receipt-owed', ['receipt-owed:sess0'])
+    w.store.set('receipt-owed:sess1', ['agent-1'])
+    w.store.set('receipt-owed:sess2', ['agent-2'])
+    await $.session.start({ cwd: CWD, surface: 'terminal',
+      isInteractive: true })
+    await settle()
+    expect(w.store.get('receipts')).toEqual(['receipt:aaa', 'receipt-at:1000'])
+    expect(w.store.get('receipt-owed')).toEqual([
+      'receipt-owed:sess0', 'receipt-owed:sess1', 'receipt-owed:sess2',
+    ])
+    expect(w.store.get('receipt-owed:sess1')).toEqual(['agent-1'])
+    expect(w.store.get('receipt-owed:sess2')).toEqual(['agent-2'])
+  })
+
 test('a turn.complete arriving with the load stamps its turn once',
   async ($, on) => {
     const w = world(on)

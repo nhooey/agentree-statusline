@@ -27,7 +27,7 @@ import {
   permissionModeOf, seen, statusDoc, transcriptPath,
 } from './edges.ts'
 import { log } from './log.ts'
-import { fileCompacts, stampMissed } from './receipts.ts'
+import { fileCompacts, migrateReceiptOwed, stampMissed } from './receipts.ts'
 
 type $ = EngineInterface
 
@@ -603,8 +603,13 @@ async function startNow($: $, by: string, fromTick: boolean):
   void clock($, loop).catch((err) => log($, 'clock stopped', err))
   // The figures now, not a tick from now: a switched session has none.
   void refresh($).catch((err) => log($, 'refresh', err))
-  // The last turn's receipt, where the load before stopped short of it.
-  void stampMissed($).catch((err) => log($, 'no receipt', err))
+  // Move any receipt-owed: keys left in the receipts index into their own
+  // index before stamping, then stamp the last turn where a prior load
+  // stopped short of it.
+  void migrateReceiptOwed($)
+    .catch((err) => log($, 'receipt-owed not migrated', err))
+    .then(() => stampMissed($))
+    .catch((err) => log($, 'no receipt', err))
 }
 
 /** A render hook's start: a drawing writes no state, so where the session

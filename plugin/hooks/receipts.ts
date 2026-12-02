@@ -10,9 +10,9 @@ import type { Turn, TurnBuild } from '../src/claude_records.ts'
 import { ROW_NAMES, bandRows } from '../src/band.ts'
 import {
   COMPACTS_PREFIX, agentRunBilled, agentRunLines, agentRunRecords,
-  agentRunRow, agentRunWindow, answerText, billedNothing, closingLine,
-  compactCommand, compactRow, compactsHeld, compactsTaken, newestBilled,
-  receiptJoined, receiptScoped, receiptTurnTs, rowLines, stampedOf, turnKey,
+  agentRunRow, agentRunWindow, answerText, closingLine,
+  compactCommand, compactRow, compactsHeld, compactsTaken,
+  receiptJoined, receiptScoped, receiptTurnTs, rowLines, stampStep, stampedOf,
   withEngineDuration,
 } from '../src/receipt.ts'
 import type {
@@ -45,11 +45,30 @@ const promptShown = (prompt: string): string =>
 export const receiptKey = (session: string, turn: string) =>
   'receipt:' + sha256Hex(session + '\0' + turn).slice(0, 32)
 
+const RECEIPT_OWED_PREFIX = 'receipt-owed:'
+const RECEIPT_OWED_INDEX = 'receipt-owed'
+
 /** Where the session's owed agents are kept: the ones a receipt left out
  * while they were still at work, stamped on the first receipt after they
  * end (stampedSplit). */
 const receiptOwedKey = (session: string) =>
-  'receipt-owed:' + sha256Hex(session).slice(0, 32)
+  RECEIPT_OWED_PREFIX + sha256Hex(session).slice(0, 32)
+
+/** Moves any `receipt-owed:` keys sitting in the `receipts` index into
+ * their own `receipt-owed` index, preserving order and avoiding
+ * duplicates.  Writes `receipt-owed` before trimming `receipts` so an
+ * interrupted migration loses no key. */
+export async function migrateReceiptOwed($: $): Promise<void> {
+  const receipts = ((await $.store.get('receipts')) as string[] | undefined) ?? []
+  const moved = receipts.filter((k) => k.startsWith(RECEIPT_OWED_PREFIX))
+  if (!moved.length) return
+  const existing = ((await $.store.get(RECEIPT_OWED_INDEX)) as
+    string[] | undefined) ?? []
+  const nextOwed = [...new Set([...existing, ...moved])]
+  await $.store.set(RECEIPT_OWED_INDEX, nextOwed)
+  await $.store.set('receipts',
+    receipts.filter((k) => !k.startsWith(RECEIPT_OWED_PREFIX)))
+}
 
 /** Where the session's typed /compacts are kept (OwedCompacts) from when
  * each is filed (fileCompacts) until a receipt takes it (stamp).  Kept
@@ -167,34 +186,35 @@ export async function stamp($: $, durationMs: number, prompt: string,
   const deadline = (await $.clock.now()) + CONFIG.receiptWaitMs
   let got: { path: string; turns: Turn[] } | null = null
   let last = ''
+  let settledKey = ''
   for (;;) {
     got = await turnsNow($, where)
     const turns = got?.turns ?? []
-    const billed = newestBilled(turns, prompt)
-    const none = billed ? '' : billedNothing(turns, prompt, end)
-    if (none) {
-      await log($, 'no receipt: the turn billed nothing (' + none + '): ' +
-        promptShown(prompt))
-      return false
-    }
-    const key = billed ? turnKey(turns) : ''
-    if (key && key === last) break
     const late = (await $.clock.now()) >= deadline
-    if (late && key) break
-    if (late) {
-      const t = turns.at(-1)
-      await log($, 'no receipt: the turn was not billed within ' +
-        CONFIG.receiptWaitMs / 1000 + 's: ' + JSON.stringify(got ? [
-          prompt.slice(0, 8), t ? [t.prompt_id.slice(0, 8), t.turn_index,
-            t.calls, t.agent ?? null, t.compact ?? null] : null]
-          : 'no transcript'))
+    const next = stampStep(turns, prompt, end, last, late)
+    if (next.kind === 'stamp') {
+      settledKey = next.key
+      break
+    }
+    if (next.kind === 'skip') {
+      if (next.why === 'late') {
+        const t = turns.at(-1)
+        await log($, 'no receipt: the turn was not billed within ' +
+          CONFIG.receiptWaitMs / 1000 + 's: ' + JSON.stringify(got ? [
+            prompt.slice(0, 8), t ? [t.prompt_id.slice(0, 8), t.turn_index,
+              t.calls, t.agent ?? null, t.compact ?? null] : null]
+            : 'no transcript'))
+      } else {
+        await log($, 'no receipt: the turn billed nothing (' + next.why +
+          '): ' + promptShown(prompt))
+      }
       return false
     }
-    last = key
+    last = next.key
     await $.clock.sleep(CONFIG.receiptPollMs)
   }
   const session = await $.session.id()
-  const key = receiptKey(session, turnKey(got!.turns))
+  const key = receiptKey(session, settledKey)
   // Taken before the store is read, so a second stamp of the turn that
   // reads it in the meantime stops here.
   if (stamping.has(key)) return false
@@ -259,7 +279,7 @@ export async function stamp($: $, durationMs: number, prompt: string,
         // The agents still at work, owed a row on the first receipt after
         // they end; with no document, what was owed stays owed.
         if (agents) {
-          await remember($, 'receipts', owedKey,
+          await remember($, RECEIPT_OWED_INDEX, owedKey,
             stampedSplit(agents.agents).owe)
         }
         // Filed once its value is written, which the closing line draws,
