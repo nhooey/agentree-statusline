@@ -4,7 +4,7 @@ state: proposed
 kind: implementation
 part-of: refactor
 needs: [agent-status]
-touches: [plugin/src/claude_records.ts, plugin/src/cells.ts, plugin/src/band.ts, plugin/src/agent_row.ts]
+touches: [plugin/src/claude_records.ts, plugin/src/cells.ts, plugin/src/band.ts, plugin/src/agent_row.ts, plugin/src/agent_lifecycle.ts]
 cost: 2M tokens, $2, 0.2% of the weekly limit
 ---
 

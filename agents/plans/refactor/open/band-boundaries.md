@@ -3,7 +3,7 @@ title: RF7 The band's modules, each one job
 state: proposed
 kind: implementation
 part-of: refactor
-needs: [agent-status, eta-reading]
+needs: [agent-status, eta-reading, linger-from-hold-end]
 touches: [plugin/src/band.ts, plugin/src/band_tree.ts, plugin/src/cells.ts, plugin/src/agent_row.ts]
 cost: 4M tokens, $4, 0.4% of the weekly limit
 ---

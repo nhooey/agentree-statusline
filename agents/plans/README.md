@@ -18,7 +18,7 @@ None.
 
 None.
 
-## Proposed (16)
+## Proposed (17)
 
 - [RF7 The band's modules, each one job](refactor/open/band-boundaries.md) `band-boundaries`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
 - [SM10 The session's credential as one kind](refactor/open/credential-kind.md) `credential-kind`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
@@ -27,6 +27,7 @@ None.
 - [SM6 A reading fetched with backoff, one machine for every source](refactor/open/fetch-backoff.md) `fetch-backoff`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
 - [SM5 A fold read on from its save, one reader and one saver](refactor/open/fold-resume.md) `fold-resume`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
 - [SM2 The fold states as named records with pure transitions](refactor/open/fold-tuples.md) `fold-tuples`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
+- [SM1c An agent lingers past its ETA's run-out](refactor/open/linger-from-hold-end.md) `linger-from-hold-end`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
 - [RF6 Records decoded once, and the py accessors gone](refactor/open/py-accessors.md) `py-accessors`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
 - [SM4 A turn's receipt: the stamp's decisions as a pure step](refactor/open/receipt-stamping.md) `receipt-stamping`, part of [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md)
 - [Refactor: typed lifecycles, one transition each, plain TypeScript](refactor/open/refactor.md) `refactor`
