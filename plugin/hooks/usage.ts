@@ -8,8 +8,8 @@ import {
 } from '../src/exact.ts'
 import {
   cacheName, commandInput, commandOutput, identity, isCacheName,
-  claudeOauthReading, creditsReading, CREDITS_PERIOD, CREDITS_SOURCE,
-  CREDITS_TTL, normalise, trackerV1,
+  claudeOauthReading, credits, CREDITS_DRAWN_FOR, creditsReading,
+  CREDITS_PERIOD, CREDITS_SOURCE, CREDITS_TTL, normalise, trackerV1,
 } from '../src/sources.ts'
 import type { Env, Fetch, Reading, Store } from '../src/sources.ts'
 import {
@@ -246,9 +246,10 @@ let creditsAsking = false
  * option's), the first of a credit's id kept; and the answer is kept for
  * the status line in the shared store
  * under the signed-in account.  With none, the usage endpoint isn't
- * asked, and only the command's credits are kept, under `account`.  When
- * every ask fails the last credits are kept, and the next ask waits out
- * the same pace. */
+ * asked, and only the command's credits are kept, under `account`.  A
+ * source whose ask fails keeps its last credits, and the next ask waits
+ * out the same pace.  The reading carries `read_at`, when each credit's
+ * source last answered, by id (creditReadAt). */
 export async function creditsVia($: $, places: Places, now: number,
   account: string, command: string | null = null): Promise<Reading> {
   const signedIn = await configAccountVia($, places.home)
@@ -261,53 +262,158 @@ export async function creditsVia($: $, places: Places, now: number,
   const due = asked === null || now - asked >= CREDITS_TTL || now < asked
   if (due && !creditsAsking) {
     creditsAsking = true
-    void askCredits($, places, who, signedIn, command, kept, now)
+    void askCredits($, places, who, signedIn, command, now)
       .catch(() => {})
       .finally(() => {
         creditsAsking = false
       })
   }
-  return normalise(kept, CREDITS_SOURCE)
+  return keptReading(kept)
+}
+
+/** Where a kept credit came from: the usage endpoint or `credits.command`.
+ * The credits file tags each credit with it in `from`, and with when that
+ * source last answered in `read_at`; `credits` leaves both out of the
+ * reading a document takes. */
+type CreditFrom = 'endpoint' | 'command'
+
+/** One source on an ask: the credits of its answer, 'failed' where it was
+ * asked and gave no answer, or 'unasked' where it can't be asked (the
+ * endpoint with no sign-in or no first-party credential, the command
+ * where none is set), which gives none. */
+type Answer = unknown[] | 'failed' | 'unasked'
+
+/** The credits[] of a reading `r`, as given, or none. */
+function creditsOf(r: unknown): unknown[] {
+  const list = pyGet(r, 'credits')
+  return Array.isArray(list) ? list : []
+}
+
+/** The credits of the kept file `kept` that came from `from`, each valid,
+ * tagged and with its `read_at`.  A credit with no `from` counts as
+ * `untagged`'s, and one with no `read_at` was read at the file's `as_of`. */
+function keptFrom(kept: unknown, from: CreditFrom, untagged: CreditFrom):
+  Dict[] {
+  const asOf = toFloat(pyGet(kept, 'as_of'))
+  return creditsOf(kept).flatMap((raw) => {
+    const [c] = isDict(raw) && (pyGet(raw, 'from') ?? untagged) === from
+      ? credits([raw]) : []
+    if (c === undefined) return []
+    const at = toFloat(pyGet(raw, 'read_at')) ?? asOf
+    return [{ ...c, from, ...at === null ? {} : { read_at: at } }]
+  })
+}
+
+/** The credits to keep at `now` from the endpoint's answer `endpoint` and
+ * the command's `command`, each tagged with its source and read time:
+ * a source that answered gives its credits read at `now`, one that wasn't
+ * asked none, and one that failed keeps its credits from `kept`, less any
+ * id the other gave afresh.  The first of an id wins, the endpoint's
+ * before the command's. */
+function mergedCredits(endpoint: Answer, command: Answer, kept: unknown,
+  untagged: CreditFrom, now: number): Dict[] {
+  const fresh = (a: Answer) => Array.isArray(a) ? credits(a) : []
+  const gave = new Set([...fresh(endpoint), ...fresh(command)]
+    .map((c) => c.id))
+  const part = (a: Answer, from: CreditFrom): Dict[] =>
+    a === 'unasked' ? []
+      : a === 'failed'
+        ? keptFrom(kept, from, untagged).filter((c) => !gave.has(c.id))
+        : credits(a).map((c) => ({ ...c, from, read_at: now }))
+  const seen = new Set<unknown>()
+  return [...part(endpoint, 'endpoint'), ...part(command, 'command')]
+    .filter((c) => {
+      const first = !seen.has(c.id)
+      seen.add(c.id)
+      return first
+    })
+}
+
+/** The time `credit` of the credits reading `reading` (creditsVia's) was
+ * last read: its source's last answer, else the reading's `as_of`; null
+ * for no credit or no time. */
+export function creditReadAt(reading: Dict, credit: Dict | null):
+  number | null {
+  const asOf = toFloat(pyGet(reading, 'as_of'))
+  if (credit === null) return asOf
+  const at = pyGet(pyGet(reading, 'read_at'), String(credit.id))
+  return typeof at === 'number' ? at : asOf
+}
+
+/** The credits of the credits reading `reading` whose source last answered
+ * within CREDITS_DRAWN_FOR of `now` (creditReadAt): the ones the 💳 row
+ * may draw. */
+export function recentCredits(reading: Dict, now: number): Dict[] {
+  return creditsOf(reading).filter((c): c is Dict => isDict(c) &&
+    (creditReadAt(reading, c) ?? now) > now - CREDITS_DRAWN_FOR)
+}
+
+/** The credits reading of the kept file `kept`, with `read_at` the time
+ * each credit was read, by id, where the file has one. */
+function keptReading(kept: Dict): Reading {
+  const reading = normalise(kept, CREDITS_SOURCE)
+  const readAt: Dict = {}
+  for (const c of creditsOf(kept)) {
+    const id = pyGet(c, 'id'), at = toFloat(pyGet(c, 'read_at'))
+    if (typeof id === 'string' && at !== null && !(id in readAt)) {
+      readAt[id] = at
+    }
+  }
+  return Object.keys(reading).length && Object.keys(readAt).length
+    ? { ...reading, read_at: readAt } : reading
+}
+
+/** The endpoint's credits on an ask at `now` while signed in: the answer
+ * plan_usage.ts had within the minute, else its own ask; 'unasked' with
+ * no first-party credential, which can't ask it, as plan_usage.ts's. */
+async function askEndpoint($: $, now: number): Promise<Answer> {
+  const recent = recentAnswer(now, PLAN_USAGE_EVERY)
+  if (recent !== null) return creditsOf(creditsReading(recent, now))
+  const auth = await $.session.authorize().catch(() => null)
+  if (!auth || auth.kind !== 'bearer') return 'unasked'
+  try {
+    const r = await $.http.fetch(OAUTH_USAGE_URL, { auth: auth.handle,
+      headers: { 'anthropic-beta': 'oauth-2025-04-20' } })
+    if (!r.ok) return 'failed'
+    const raw = parseJson(r.text)
+    // A body that isn't an object is no answer, as plan_usage.ts takes it.
+    return isDict(raw) ? creditsOf(creditsReading(raw, now)) : 'failed'
+  } catch {
+    return 'failed'
+  }
+}
+
+/** The command's credits on an ask: 'failed' for a run that fails or
+ * prints no reading. */
+async function askCommand($: $, places: Places, command: string):
+  Promise<Answer> {
+  const got = await fetchOne($, places.home, 'cmd:' + command, {})
+  return isDict(got) && Object.keys(got).length ? creditsOf(got) : 'failed'
 }
 
 /** creditsVia's ask: the usage endpoint's credits and then the command's,
- * saved with attempted_at, or the last credits when neither answers. */
+ * merged (mergedCredits) against the file as it stands once both have
+ * answered, since another session may have saved since it was read, and
+ * saved with attempted_at.  `as_of` is when a source last answered: `now`
+ * where one did, else the file's own. */
 async function askCredits($: $, places: Places, who: string,
-  signedIn: string, command: string | null, kept: unknown,
-  now: number): Promise<void> {
-  const found: unknown[] = []
-  let answered = false
-  try {
-    // The answer plan_usage.ts had within the minute, rather than asking
-    // the endpoint a second time.
-    const recent = signedIn ? recentAnswer(now, PLAN_USAGE_EVERY) : null
-    const auth = signedIn && recent === null
-      ? await $.session.authorize() : null
-    if (recent !== null) {
-      const got = creditsReading(recent, now)
-      found.push(...(Array.isArray(got.credits) ? got.credits : []))
-      answered = true
-    } else if (auth) {
-      const r = await $.http.fetch(OAUTH_USAGE_URL, { auth: auth.handle,
-        headers: { 'anthropic-beta': 'oauth-2025-04-20' } })
-      if (r.ok) {
-        const got = creditsReading(parseJson(r.text), now)
-        found.push(...(Array.isArray(got.credits) ? got.credits : []))
-        answered = true
-      }
-    }
-  } catch {
-    // No answer: the command's, or the last credits.
-  }
-  if (command) {
-    const got = await fetchOne($, places.home, 'cmd:' + command, {})
-    if (isDict(got) && Object.keys(got).length) {
-      found.push(...(Array.isArray(got.credits) ? got.credits : []))
-      answered = true
-    }
-  }
-  const reading = answered ? normalise({ schema_version: 1, as_of: now,
-    credits: found }, CREDITS_SOURCE) : normalise(kept, CREDITS_SOURCE)
-  await storeSave($, places.stateDir, 'claude', CREDITS_SOURCE, who,
-    CREDITS_PERIOD, { ...reading, attempted_at: now })
+  signedIn: string, command: string | null, now: number): Promise<void> {
+  const endpoint = signedIn ? await askEndpoint($, now) : 'unasked'
+  const fromCommand = command ? await askCommand($, places, command)
+    : 'unasked'
+  const dir = places.stateDir
+  const kept = await storeLoad($, dir, 'claude', CREDITS_SOURCE, who,
+    CREDITS_PERIOD)
+  // A file saved under `account`, with no sign-in, held only the
+  // command's credits.
+  const merged = mergedCredits(endpoint, fromCommand, kept,
+    signedIn ? 'endpoint' : 'command', now)
+  const answered = Array.isArray(endpoint) || Array.isArray(fromCommand)
+  const reading = normalise({ schema_version: 1,
+    as_of: answered ? now : pyGet(kept, 'as_of'), credits: merged },
+    CREDITS_SOURCE)
+  // The reading with its credits tagged, which normalise leaves out.
+  await storeSave($, dir, 'claude', CREDITS_SOURCE, who, CREDITS_PERIOD,
+    { ...reading, ...merged.length ? { credits: merged } : {},
+      attempted_at: now })
 }

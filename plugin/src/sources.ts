@@ -754,6 +754,10 @@ export function claudeOauthReading(raw: unknown, now: number): Reading {
 export const CREDITS_SOURCE = "credits";
 export const CREDITS_PERIOD = "credits";
 export const CREDITS_TTL = 300;
+// How long a credit is drawn after its source last answered: one kept
+// while its source fails leaves the 💳 row past this, and comes back when
+// the source answers again.
+export const CREDITS_DRAWN_FOR = 3600;
 
 /** The credits in /api/oauth/usage's answer `raw`, as credits[] entries
  * before `credits` checks them: each window with a dollar limit, taken by

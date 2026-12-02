@@ -59,9 +59,10 @@ import {
   _windowCostsFiles, _windowCostsText, seedLimitsSnapshot,
 } from '../src/claude_calib.ts'
 import {
-  plistLoads, prepareClaudeReading, statusSourceContext, trackerReading,
+  configAccountOf, plistLoads, prepareClaudeReading, statusSourceContext,
+  trackerReading,
 } from '../src/claude_sources.ts'
-import { trackerV1 } from '../src/sources.ts'
+import { cacheName, trackerV1 } from '../src/sources.ts'
 import type { Store } from '../src/sources.ts'
 import {
   baseLimits, costFigures, statusFigures, windowFor,
@@ -1189,7 +1190,8 @@ test('the credits are asked of the usage endpoint once per 5 minutes, ' +
     expect(kept().length).toBe(1)
     expect(kept()[0]).toContain('"account_name":"account:')
     expect(kept()[0]).toContain('"period_start":"credits"')
-    expect(kept()[0]).toContain('"kind":"cloud","remaining":4.5')
+    expect(kept()[0]).toContain('"kind":"cloud"')
+    expect(kept()[0]).toContain('"remaining":4.5')
     expect(kept()[0]).not.toContain('extra_usage')
     // Drawn on the 💳 row by the default `credits`: a balance over $0.
     const drawn = (lastDoc(w).credits as Dict).drawn as Dict[]
@@ -1213,6 +1215,393 @@ test('the credits are asked of the usage endpoint once per 5 minutes, ' +
     await settle()
     expect(kept().length).toBe(1)
     expect(kept()[0]).toContain('"remaining":3')
+  })
+
+// The `credits.command` the credits worlds run, and what it prints: its
+// stdout, or null for a run that fails; `during`, where set, is called as
+// it runs.
+const CREDITS_COMMAND = '/opt/credits'
+type Printed = { out: string | null; during?: () => void }
+
+/** A promotional credit as the command prints it. */
+const promo = (remaining: number, expires = NOW + 30 * 86400) =>
+  JSON.stringify({ schema_version: 1, credits: [{ id: 'promo-1',
+    kind: 'promo', remaining, granted: 200, currency: 'USD',
+    expires_at: expires }] })
+
+/** The usage endpoint's answer: the cloud session credit and extra usage. */
+const endpointCredits = (cloud: number) => JSON.stringify({
+  cloud_credit: { limit_dollars: 250, used_dollars: 250 - cloud,
+    remaining_dollars: cloud, resets_at: '2026-11-05T07:59:00Z' },
+  extra_usage: { is_enabled: true, monthly_limit: 50, used_credits: 10,
+    currency: 'USD' } })
+
+const PROJECT_FILE = CWD + '/.config/agentree-statusline/config.local.yaml'
+const SIGNED_IN = '{"oauthAccount": {"accountUuid": "0f0f0f0f-test-account"}}'
+
+/** A signed-in world with `credits.command` set, the command printing
+ * `printed.out`, and the endpoint answering both credits; `terminal` is
+ * the world's. */
+function creditsWorld(on: On, printed: Printed,
+  terminal: Record<string, string> = {}): World {
+  const w = world(on, (e) => {
+    if (e.argv[e.argv.length - 1] !== CREDITS_COMMAND) return NO_GIT_HERE
+    printed.during?.()
+    return { exitCode: printed.out === null ? 1 : 0,
+      stdout: printed.out ?? '', stderr: '', isStdoutTruncated: false,
+      isStderrTruncated: false }
+  }, false, true, terminal)
+  w.files.set(PROJECT_FILE,
+    encoder.encode('credits:\n  command: ' + CREDITS_COMMAND + '\n'))
+  w.files.set('/claude/.claude.json', encoder.encode(SIGNED_IN))
+  w.oauth.body = endpointCredits(4)
+  return w
+}
+
+/** The path and value of the one credits file the plugin keeps. */
+function creditsFile(w: World): [string, Dict] {
+  const files = [...w.files].filter(([, b]) =>
+    new TextDecoder().decode(b).includes('"source":"credits"'))
+  expect(files.length).toBe(1)
+  const [path, bytes] = files[0]!
+  return [path, JSON.parse(new TextDecoder().decode(bytes)) as Dict]
+}
+
+/** Each kept credit's id and what is left of it, in the kept order. */
+const keptFigures = (w: World) => ((creditsFile(w)[1].credits ?? []) as
+  Dict[]).map((c) => [c.id, c.remaining])
+
+/** The file's `as_of`, and each kept credit's id with its `read_at`. */
+const keptTimes = (w: World) => {
+  const [, f] = creditsFile(w)
+  return { as_of: f.as_of, read: ((f.credits ?? []) as Dict[])
+    .map((c) => [c.id, c.read_at]) }
+}
+
+/** The file's `as_of` and `attempted_at`: when the last ask was. */
+const askedAt = (w: World) => creditsFile(w)[1].attempted_at as number
+
+/** The next ask, 5 minutes on. */
+async function nextAsk(w: World) {
+  await w.clock.advance(301_000)
+  await settle()
+}
+
+const BOTH = [['cloud_credit', 4], ['extra_usage', 40], ['promo-1', 200]]
+
+/** Each of BOTH's ids, read at `endpoint` and `command`. */
+const bothAt = (endpoint: number, command: number) => [
+  ['cloud_credit', endpoint], ['extra_usage', endpoint], ['promo-1', command]]
+
+for (const [how, fail] of [
+  ['answers 500', (w: World) => { w.oauth.status = 500 }],
+  ['answers null', (w: World) => { w.oauth.body = 'null' }],
+  ['answers a list', (w: World) => { w.oauth.body = '[]' }],
+  ['answers a string', (w: World) => { w.oauth.body = '"x"' }],
+] as const) {
+  test(`a credits ask whose endpoint ${how} keeps the endpoint's last ` +
+    'credits, read when they were, beside the command\'s fresh ones',
+    async ($, on) => {
+      const printed: Printed = { out: promo(200) }
+      const w = creditsWorld(on, printed)
+      await start($, w, 'terminal', STATUS)
+      expect(keptFigures(w)).toEqual(BOTH)
+      const t0 = askedAt(w)
+      fail(w)
+      printed.out = promo(150)
+      await nextAsk(w)
+      const t1 = askedAt(w)
+      expect(t1).toBeGreaterThan(t0)
+      expect(keptFigures(w)).toEqual([['cloud_credit', 4],
+        ['extra_usage', 40], ['promo-1', 150]])
+      expect(keptTimes(w)).toEqual({ as_of: t1, read: bothAt(t0, t1) })
+      await w.clock.advance(31_000)
+      await settle()
+      const drawn = (lastDoc(w).credits as Dict).drawn as Dict[]
+      expect(drawn.map((d) => (d.credit as Dict).kind))
+        .toEqual(['cloud', 'extra', 'promo'])
+    })
+}
+
+for (const [how, credential] of [
+  ['no credential', (w: World) => { w.oauth.body = null }],
+  ['an API key\'s credential', (w: World) => { w.oauth.kind = 'api-key' }],
+] as const) {
+  test(`an endpoint with ${how} isn't asked, and its credits clear`,
+    async ($, on) => {
+      const printed: Printed = { out: promo(200) }
+      const w = creditsWorld(on, printed)
+      await start($, w, 'terminal', STATUS)
+      expect(keptFigures(w)).toEqual(BOTH)
+      const asked = w.oauth.asked.length
+      credential(w)
+      await nextAsk(w)
+      expect(w.oauth.asked.length).toBe(asked)
+      expect(keptFigures(w)).toEqual([['promo-1', 200]])
+    })
+}
+
+test('a credits ask whose command fails keeps the command\'s last credits ' +
+  'beside the endpoint\'s fresh ones', async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    expect(keptFigures(w)).toEqual(BOTH)
+    const t0 = askedAt(w)
+    printed.out = null
+    w.oauth.body = endpointCredits(3)
+    await nextAsk(w)
+    const t1 = askedAt(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 3],
+      ['extra_usage', 40], ['promo-1', 200]])
+    expect(keptTimes(w)).toEqual({ as_of: t1, read: bothAt(t1, t0) })
+    // And a command printing what isn't a reading has failed too.
+    printed.out = 'not json'
+    w.oauth.body = endpointCredits(2)
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 2],
+      ['extra_usage', 40], ['promo-1', 200]])
+    expect(keptTimes(w).read).toEqual(bothAt(askedAt(w), t0))
+    // Neither the status document nor the drawn credits carry the tags.
+    for (const doc of w.docs) {
+      expect(JSON.stringify(doc)).not.toContain('"from"')
+      expect(JSON.stringify(doc)).not.toContain('"read_at"')
+    }
+    expect(w.docs.some((d) => JSON.stringify(d).includes('promo-1')))
+      .toBe(true)
+  })
+
+test('a credits ask with both sources failing keeps every last credit, ' +
+  'each still of its own source and read when it was', async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    const t0 = askedAt(w)
+    printed.out = null
+    w.oauth.status = 500
+    await nextAsk(w)
+    expect(askedAt(w)).toBeGreaterThan(t0)
+    expect(keptFigures(w)).toEqual(BOTH)
+    expect(keptTimes(w)).toEqual({ as_of: t0, read: bothAt(t0, t0) })
+    // The next ask, the endpoint answering alone, still keeps the
+    // command's.
+    w.oauth.status = 200
+    w.oauth.body = endpointCredits(3)
+    await nextAsk(w)
+    const t2 = askedAt(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 3],
+      ['extra_usage', 40], ['promo-1', 200]])
+    expect(keptTimes(w)).toEqual({ as_of: t2, read: bothAt(t2, t0) })
+  })
+
+test('with no command set, a failed endpoint keeps its credits and the ' +
+  'time they were read', async ($, on) => {
+    const w = creditsWorld(on, { out: null })
+    w.files.delete(PROJECT_FILE)
+    await start($, w, 'terminal', STATUS)
+    const t0 = askedAt(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 4],
+      ['extra_usage', 40]])
+    w.oauth.status = 500
+    await nextAsk(w)
+    expect(askedAt(w)).toBeGreaterThan(t0)
+    expect(keptTimes(w)).toEqual({ as_of: t0,
+      read: [['cloud_credit', t0], ['extra_usage', t0]] })
+  })
+
+test('a failed source keeps its credits from the file as another session ' +
+  'saved it during the ask, not as the ask began', async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    const [path, saved] = creditsFile(w)
+    const t0 = askedAt(w)
+    // Another session saves a fresher cloud credit while the command runs.
+    const theirs = t0 + 200
+    w.oauth.status = 500
+    printed.out = promo(150)
+    printed.during = () => w.files.set(path, encoder.encode(JSON.stringify({
+      ...saved, as_of: theirs, credits: [{ id: 'cloud_credit',
+        kind: 'cloud', remaining: 2, from: 'endpoint', read_at: theirs }] })))
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 2], ['promo-1', 150]])
+    expect(keptTimes(w).read[0]).toEqual(['cloud_credit', theirs])
+  })
+
+test('a credit kept while its source fails is drawn for an hour after the ' +
+  'source last answered, and again once it answers', async ($, on) => {
+    const w = creditsWorld(on, { out: promo(200) })
+    await start($, w, 'terminal', STATUS)
+    const t0 = askedAt(w)
+    w.oauth.status = 500
+    const kinds = () => (((lastDoc(w).credits as Dict | undefined)?.drawn ??
+      []) as Dict[]).map((d) => (d.credit as Dict).kind)
+    /** The clock moved on to `s` seconds after t0, and settled. */
+    const at = async (s: number) => {
+      await w.clock.advance((t0 + s) * 1000 - w.clock.now())
+      await settle()
+    }
+    await at(59 * 60)
+    expect(keptTimes(w).read[0]).toEqual(['cloud_credit', t0])
+    expect(kinds()).toEqual(['cloud', 'extra', 'promo'])
+    await at(61 * 60)
+    expect(kinds()).toEqual(['promo'])
+    // Kept in the file all the while, and drawn again once the endpoint
+    // answers.
+    expect(keptFigures(w)).toEqual(BOTH)
+    w.oauth.status = 200
+    await at(67 * 60)
+    expect(kinds()).toEqual(['cloud', 'extra', 'promo'])
+  })
+
+test('both sources answering with one id keep the endpoint\'s',
+  async ($, on) => {
+    const printed: Printed = { out: JSON.stringify({ schema_version: 1,
+      credits: [{ id: 'cloud_credit', kind: 'cloud', remaining: 99 }] }) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 4],
+      ['extra_usage', 40]])
+    expect((creditsFile(w)[1].credits as Dict[])[0]!.from).toBe('endpoint')
+  })
+
+test('a command unset after it saved credits clears them', async ($, on) => {
+    const w = creditsWorld(on, { out: promo(200) })
+    await start($, w, 'terminal', STATUS)
+    expect(keptFigures(w)).toEqual(BOTH)
+    w.files.set(PROJECT_FILE, encoder.encode('credits:\n  command: null\n'))
+    w.mtimes.set(PROJECT_FILE, (NOW + 60) * 1000)
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 4],
+      ['extra_usage', 40]])
+  })
+
+for (const [how, command] of [
+  ['no command set', null],
+  ['the command answering', promo(150)],
+] as const) {
+  test(`a failed endpoint, with ${how}, leaves the paying credit's ` +
+    'reading where it was: the 🎮 figure stays the estimate, not a ' +
+    'measured $0', async ($, on) => {
+      const w = creditsWorld(on, { out: command },
+        { CLAUDE_CODE_REMOTE: 'true' })
+      if (command === null) w.files.delete(PROJECT_FILE)
+      // The cloud credit as an ask long before the session read it.
+      const before = 1_600_000_000
+      const account = configAccountOf(SIGNED_IN)
+      w.files.set(STATE + '/' + cacheName('claude', 'credits', account,
+        'credits'), encoder.encode(JSON.stringify({ schema_version: 1,
+        as_of: before, attempted_at: before, agent: 'claude',
+        source: 'credits', account_name: account, period_start: 'credits',
+        credits: [{ id: 'cloud_credit', kind: 'cloud', remaining: 4,
+          granted: 250, currency: 'USD', expires_at: NOW + 30 * 86400,
+          from: 'endpoint', read_at: before }] })))
+      w.oauth.status = 500
+      await start($, w, 'terminal', STATUS)
+      await w.clock.advance(31_000)
+      await settle()
+      expect(askedAt(w)).toBeGreaterThan(before)
+      expect(keptTimes(w).read[0]).toEqual(['cloud_credit', before])
+      const doc = lastDoc(w)
+      const start_s = ((doc.accounting as Dict).session as Dict)
+        .start_s as number
+      expect(start_s).toBeGreaterThan(before)
+      const spending = doc.spending as Dict
+      expect(spending.kind).toBe('cloud')
+      expect(spending.session).toBeGreaterThan(0)
+    })
+}
+
+test('a source that answers with no credits clears its own, and keeps the ' +
+  'failed one\'s', async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    // The endpoint answers with none; the command fails.
+    w.oauth.body = '{}'
+    printed.out = null
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['promo-1', 200]])
+    // The endpoint answers again; the command prints a reading with none.
+    w.oauth.body = endpointCredits(4)
+    printed.out = '{"schema_version": 1, "credits": []}'
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 4],
+      ['extra_usage', 40]])
+  })
+
+test('with no sign-in, the command\'s credits are kept under the ' +
+  '`account` option, a failed run keeping its last', async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    w.files.delete('/claude/.claude.json')
+    await start($, w, 'terminal', STATUS)
+    expect(creditsFile(w)[1].account_name).toBe(OPTIONS.account)
+    expect(keptFigures(w)).toEqual([['promo-1', 200]])
+    const t0 = askedAt(w)
+    printed.out = null
+    await nextAsk(w)
+    expect(askedAt(w)).toBeGreaterThan(t0)
+    expect(keptFigures(w)).toEqual([['promo-1', 200]])
+    expect(keptTimes(w)).toEqual({ as_of: t0, read: [['promo-1', t0]] })
+    expect(w.oauth.asked.length).toBe(0)
+  })
+
+test('with no sign-in, a credits file saved with no source on its credits ' +
+  'counts them as the command\'s', async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    w.files.delete('/claude/.claude.json')
+    await start($, w, 'terminal', STATUS)
+    const [path, saved] = creditsFile(w)
+    w.files.set(path, encoder.encode(JSON.stringify({ ...saved,
+      credits: (saved.credits as Dict[]).map((c) => {
+        const { from: _, read_at: __, ...rest } = c
+        return rest
+      }) })))
+    printed.out = null
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['promo-1', 200]])
+    expect((creditsFile(w)[1].credits as Dict[])[0]!.from).toBe('command')
+  })
+
+test('a kept credit that has expired is not drawn', async ($, on) => {
+    const printed: Printed = { out: promo(200, NOW + 400) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    printed.out = null
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual(BOTH)
+    // Past the promotional credit's expiry, the next document.
+    await nextAsk(w)
+    const drawn = (lastDoc(w).credits as Dict).drawn as Dict[]
+    expect(drawn.map((d) => (d.credit as Dict).kind))
+      .toEqual(['cloud', 'extra'])
+  })
+
+test('a credits file saved with no source on its credits counts them as ' +
+  'the endpoint\'s, and a fresh credit of the same id replaces one',
+  async ($, on) => {
+    const printed: Printed = { out: promo(200) }
+    const w = creditsWorld(on, printed)
+    await start($, w, 'terminal', STATUS)
+    const [path, saved] = creditsFile(w)
+    const untagged = (saved.credits as Dict[]).map((c) => {
+      const { from: _, read_at: __, ...rest } = c
+      return rest
+    })
+    w.files.set(path, encoder.encode(JSON.stringify(
+      { ...saved, credits: untagged })))
+    // The command fails: every credit is kept, as the endpoint's.
+    printed.out = null
+    w.oauth.status = 500
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual(BOTH)
+    // The command answers: its fresh figure replaces the kept one.
+    printed.out = promo(150)
+    await nextAsk(w)
+    expect(keptFigures(w)).toEqual([['cloud_credit', 4],
+      ['extra_usage', 40], ['promo-1', 150]])
   })
 
 test('the credential\'s kind: Bedrock or Vertex over the web, the web ' +
