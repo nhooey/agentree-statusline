@@ -10,35 +10,33 @@ cost: 4M tokens, $4, 0.4% of the weekly limit
 
 # RF7 The band's modules, each one job
 
-## After the stack
+## The modules
 
-Once `UX20` and the stacked light column (branch
-`tree-light-column-stacked`, 46c65f6) land, the band is drawn by four
-modules:
+Measured on `master` at c1d22f5, the band is drawn by four modules:
 
-- `cells.ts`: each cell's drawing and width (`CELLS`).
-- `agent_row.ts`: an agent row's state, cells and label, and the tree's
-  shape.
-- `band_tree.ts` (772 lines on `master`): the tree's nodes, folds,
-  grouped rows, workspace links.
-- `band.ts` (905 lines): the four rows, the account line, the document
+- `cells.ts` (857 lines): each cell's drawing and width (`CELLS`).
+- `agent_row.ts` (389 lines): an agent row's state, cells and label, and
+  the tree's shape.
+- `band_tree.ts` (815 lines): the tree's nodes, folds, workspace links.
+- `band.ts` (957 lines): the four rows, the account line, the document
   decoders, `treeInput`.
 
-Measured on `master`, the seams cross:
+The seams cross:
 
-- `groupNode` (`band_tree.ts:702`–`:770`) sums its tasks' usage and
-  draws the sums through the agent cell renderers itself, a second agent
-  row builder beside `agentCells`.
-- `band.ts`'s `treeInput` (`:563`) decides the tree's phases
+- `band_tree.ts` builds an agent's row twice, from `agentLabel`,
+  `agentCells` and `spendOn`: `agentNodes`' `agentRow` (`:683`) for the
+  live tree and `stampedNodes`' `row` (`:779`) for the receipt's. Every
+  agent has a row of its own, so no row sums several agents.
+- `band.ts`'s `treeInput` (`:583`) decides the tree's phases
   (`mainPhase`, `turnPhase`) that SM9 moves into the thread mode.
-- `band_tree.ts`'s `lifecycleOf` reads an agent's lifecycle (SM1,
-  `agent_lifecycle.ts`) for `forestOf` and `stampedSplit`: agent state
-  read in the tree.
+- `band_tree.ts`'s `lifecycleOf` (`:585`) reads an agent's lifecycle
+  (SM1, `agent_lifecycle.ts`) for `forestOf` and `stampedSplit`: agent
+  state read in the tree.
 
 ## Target
 
-- `agent_row.ts` builds every agent-shaped row, a group's sum included
-  (`groupRow(tasks)` beside `agentRow(task)`).
+- `agent_row.ts` builds every agent row, the live tree's and the
+  receipt's (`agentRow(task)`, the receipt's with 🏁 for ⚫).
 - `band_tree.ts` holds the tree only: shape, folds, the lines, links.
 - `band.ts` holds the four rows and the document decoders (RF3).
 

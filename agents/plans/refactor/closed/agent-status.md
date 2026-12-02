@@ -49,10 +49,9 @@ stateDiagram-v2
 
 ## Problems
 
-- **A parked agent's group clock stops.** `groupNode`'s `live` is
-  `running || waiting`, `agentCells`' is `running || parked`: a
-  `completed` agent parked on an ETA is live on its own row and ended in
-  its group's ⌛. Kept as is here; listed under SM1b.
+- **A parked agent's group clock stops:** `groupNode`'s `live` is
+  `running || waiting`, `agentCells`' is `running || parked`. A parked
+  agent's clock and fold are [SM1b](parked-folds.md)'s.
 - `status` is untyped: a typo is a new state, drawn in amber
   (`phaseSpan`).
 
