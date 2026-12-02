@@ -32,10 +32,11 @@ import {
   WINDOW, world,
 } from './world.ts'
 import type { Ran, Run, World } from './world.ts'
+import { orderRows, startKey } from '../hooks/session.ts'
 import {
-  agentRunsKey, orderRows, partsOf, receiptCompactsKey, receiptKey,
-  startKey,
-} from '../hooks/register.tsx'
+  agentRunsKey, receiptCompactsKey, receiptKey,
+} from '../hooks/receipts.ts'
+import { partsOf } from '../hooks/draw.tsx'
 import { drawingNote, ioText } from '../hooks/profile.ts'
 import { LOG_NAME } from '../hooks/log.ts'
 import { CONFIG } from '../hooks/config.ts'
