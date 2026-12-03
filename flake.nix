@@ -14,8 +14,8 @@
     # bundles numtide/devshell.  The skill sources are not inputs here: they
     # live only in skills-devshell/'s lock, which the dev shell runs on
     # entry, so this flake stays a leaf with no skill inputs.
-    agent-skill-flake = {
-      url = "github:nhooey/agent-skill-flake";
+    agent-skills-nix = {
+      url = "github:nhooey/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     treefmt-nix = {
@@ -37,11 +37,11 @@
         # Bundles numtide/devshell, the skills startup that installs
         # skills-devshell/'s skills into .claude/skills, and the check, fmt,
         # update-flake, reap-skills and update-skills-devshell commands.
-        inputs.agent-skill-flake.flakeModules.devshellSkills
+        inputs.agent-skills-nix.flakeModules.devshellSkills
         inputs.treefmt-nix.flakeModule
       ];
 
-      agent-skill-flake.devshellSkills = {
+      agent-skills-nix.devshellSkills = {
         name = "agentree-statusline";
         motd = ''
           {bold}{14}📊 Entering the agentree-statusline dev shell{reset}
