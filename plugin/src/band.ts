@@ -25,10 +25,10 @@ import { isDict } from "./py.ts";
 import { charLen, charSlice, stripEnd, toFloat } from "./exact.ts";
 import {
   W_CACHE_READ, W_CACHE_WRITE, parseEtaReport, threadMode, tsEpoch,
-} from "./claude_records.ts";
+} from "./transcript_math.ts";
 import type {
   BgTask, Git, Payload, Transcript, Turn,
-} from "./claude_records.ts";
+} from "./transcript_math.ts";
 import type { Accounting } from "./claude_calib.ts";
 import {
   decodeGit, decodeLimits, decodePayload, decodeTranscript, decodeTurn,

@@ -7,7 +7,7 @@
 import { STAMP_FMT } from "./spec.ts";
 import type {
   CacheShares, Git, Limits, Payload, Transcript, Turn,
-} from "./claude_records.ts";
+} from "./transcript_math.ts";
 import { _naiveTimestamp, _strptimeStamp } from "./claude_calib.ts";
 import type { Accounting } from "./claude_calib.ts";
 import { isDict } from "./py.ts";

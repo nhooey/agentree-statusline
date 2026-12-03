@@ -39,8 +39,8 @@ import type { Span } from "./spans.ts";
 import {
   asciiDigits, charSlice, firstMax, fixed, intText, stripEnd, toFloat,
 } from "./exact.ts";
-import { etaFinish, squash, threadMode } from "./claude_records.ts";
-import type { AgentEta, EtaReport, Git, Transcript } from "./claude_records.ts";
+import { etaFinish, squash, threadMode } from "./transcript_math.ts";
+import type { AgentEta, EtaReport, Git, Transcript } from "./transcript_math.ts";
 import { hidden } from "./grid.ts";
 import type { Piece } from "./grid.ts";
 
@@ -91,16 +91,21 @@ export function aCtxW(st: Settings): number {
 // Unicode decimal digit.
 const MODEL_VERSION =
   /^[-_. ]*(\p{Nd}{1,3})(?:[-_.](\p{Nd}{1,3}))?(?!\p{Nd})/u;
+const MODEL_PREFIX_VERSION =
+  /(?<!\p{Nd})(\p{Nd}{1,3})(?:[-_.](\p{Nd}{1,3}))?[-_. ]+$/u;
 
 /** A display name from a model id or alias: family from the id, version
- * from the dotted digits after it, never the 8-digit date. */
+ * from the dotted digits after it (or immediately before a sub-family such
+ * as `gemini-4-neon-high`), never the 8-digit date. */
 export function modelLabel(modelId: string): string {
   const low = (modelId || "").toLowerCase();
   const fam = (MODEL_FAMILIES as readonly string[])
     .find((f) => low.includes(f.toLowerCase())) ?? "";
   if (!fam) return charSlice(modelId, null, VAL_W);
-  const tail = low.slice(low.indexOf(fam.toLowerCase()) + fam.length);
-  const m = MODEL_VERSION.exec(tail);
+  const idx = low.indexOf(fam.toLowerCase());
+  const tail = low.slice(idx + fam.length);
+  const m = MODEL_VERSION.exec(tail) ??
+    MODEL_PREFIX_VERSION.exec(low.slice(0, idx));
   if (!m) return fam;
   return fam + " " + [m[1], m[2]].filter((g) => g).join(".");
 }

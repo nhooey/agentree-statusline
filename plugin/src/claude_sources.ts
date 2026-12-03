@@ -100,7 +100,7 @@ export type PreparedClaudeReading = {
 // "%.6f" without its trailing zeros.  toFixed and "%.6f" agree but on an
 // exact tie, which toFixed rounds up and "%.6f" to even: a figure that is
 // an odd number of 128ths, 0.0078125 say.
-function pct(value: unknown): string {
+export function pct(value: unknown): string {
   let n: number | null;
   if (typeof value === "number") n = value;
   else if (typeof value === "string") n = parseFloatText(value);
@@ -124,7 +124,7 @@ function pct(value: unknown): string {
 
 // Legacy Claude STAMP_FMT strings are parsed as local wall time, and so
 // written as it.
-function reset(value: unknown): string {
+export function reset(value: unknown): string {
   if (value === null || value === undefined) return "";
   const t = typeof value === "number" ? value
     : typeof value === "string" ? parseFloatText(value) : null;
