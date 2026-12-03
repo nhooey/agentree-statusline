@@ -54,8 +54,8 @@ import type { Press, Span } from "./spans.ts";
 import { isDict } from "./py.ts";
 import {
   BG_COMMAND_MAX, BG_LABEL_MAX, BG_NEWLINE, squash,
-} from "./claude_records.ts";
-import type { BgTask } from "./claude_records.ts";
+} from "./transcript_math.ts";
+import type { BgTask } from "./transcript_math.ts";
 import { folderChip, shortCommand } from "./shell_words.ts";
 import type { Limits } from "./claude_sources.ts";
 import {

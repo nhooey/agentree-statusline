@@ -32,19 +32,37 @@
 
 import { lastLine } from "./output_lines.ts";
 import { sha256Hex } from "./sha256.ts";
-import { E_FOLD, E_ETA_INF, E_ETA_REPORT } from "./spec.ts";
 import { isDict, pyDig, pyGet, pyHas, pyOr, pyTruthy } from "./py.ts";
 import {
-  asciiDigits, baseName, charLen, cmpStr, daysIn, firstMax, firstMin,
+  baseName, charLen, cmpStr, firstMax, firstMin,
   joinPath, printableText, stripSpace, UNICODE_SPACE, utf8,
 } from "./exact.ts";
+import {
+  BG_COMMAND_HEAD, BG_COMMAND_MAX, BG_ENDED_KEEP, BG_LABEL_MAX, BG_NEWLINE,
+  EMPTY_TRANSCRIPT, ETA_LINE, NO_CACHE_SHARES, NO_GIT, NO_LIMITS, P_CR, P_OUT,
+  W_CACHE_READ, W_CACHE_WRITE, _stampUtc, cacheShares, cmpTuple,
+  etaFinish, etaJson, etaOfJson, netToolSeconds, parseEtaReport,
+  parseEtaSeconds, priceForModel, recordEqual, squash, threadClock, threadMode,
+  transcript, tsEpoch, tsEpochMs, turn, turnClock, turnModelS, turnTimes,
+  unionSeconds, usdForTokens,
+} from "./transcript_math.ts";
+import type {
+  AgentEta, AgentRec, BgKind, BgTask, CacheShares, EtaReport, Git, Limits,
+  Payload, Pending, Prices, Rec, Span, ThreadMode, Transcript, Turn,
+} from "./transcript_math.ts";
 
-// ════════════════════════════════════════════════════════════════════════════
-// A record's numbers, their order and their prices.
-// ════════════════════════════════════════════════════════════════════════════
-
-/** A parsed JSON object, the shape every record is read as. */
-export type Rec = { readonly [k: string]: unknown };
+export {
+  BG_COMMAND_MAX, BG_ENDED_KEEP, BG_LABEL_MAX, BG_NEWLINE,
+  EMPTY_TRANSCRIPT, ETA_LINE, NO_CACHE_SHARES, NO_GIT, NO_LIMITS, P_CR, P_OUT,
+  W_CACHE_READ, W_CACHE_WRITE, _stampUtc, cacheShares,
+  etaFinish, etaJson, etaOfJson, netToolSeconds, parseEtaReport,
+  squash, threadClock, threadMode, tsEpoch, tsEpochMs, turn,
+  turnClock, turnModelS, turnTimes, unionSeconds,
+};
+export type {
+  AgentEta, AgentRec, BgKind, BgTask, CacheShares, EtaReport, Git, Limits,
+  Payload, Pending, Rec, Span, ThreadMode, Transcript, Turn,
+};
 
 /** A number field read `u.get(k) or 0`. */
 function num0(v: unknown): number {
@@ -56,294 +74,6 @@ function num0(v: unknown): number {
 function numGet(d: unknown, k: string): number {
   const v = pyGet(d, k);
   return typeof v === "number" ? v : 0;
-}
-
-/** Lexicographic order over number tuples, as `sorted` orders them. */
-function cmpTuple(a: readonly number[], b: readonly number[]): number {
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
-  }
-  return a.length - b.length;
-}
-
-// Billing weights relative to a fresh input token.  Raw ▴ traffic is ~99%
-// cache reads in a typical session, so an unweighted sum says nothing about
-// either cost or context size.  The write weight is TTL-dependent — 1.25x
-// at the 5-minute default, 2x at the 1-hour TTL these sessions run on.
-export const W_CACHE_WRITE = 2.0;
-export const W_CACHE_READ = 0.1;
-
-// Opus 5 list price, USD per token, of output and of a cache read: what a
-// compaction's summary and the context it read are costed at.
-export const P_OUT = 25e-6, P_CR = 0.5e-6;
-
-type Prices = readonly [number, number, number, number];
-
-// Per-model prices.  For the calibration scan, which sees other sessions'
-// turns and so cannot assume one model; and for every record readTurns
-// prices, because an agent can run a model its session does not.
-// $/token: fresh, output, cache-read, cache-write at the 2x TTL.
-//
-// FIRST MATCH WINS, so the specific rows sit above the family they refine.
-// Figures are Claude Code's own: its binary bakes in a model catalog
-// (`pricing_tiers` / `models[].pricing`), read out of 2.1.268.
-// Fable 5.1 differs from Fable 5 in one field, cache-read, and Sonnet 5 is
-// not Sonnet 4.x — the 4.x tier, 3/15/6/0.3, would price every Sonnet 5
-// fork half again too high.  The bare
-// "opus" row stays as _price's fallback for a model it has never heard of:
-// the deliberate ceiling rather than a guess in the other direction.
-const MODEL_PRICE: readonly (readonly [string, Prices])[] = [
-  ["opus", [5e-6, 25e-6, 0.5e-6, 10e-6]],
-  ["fable-5-1", [10e-6, 50e-6, 0.25e-6, 20e-6]],
-  ["fable", [10e-6, 50e-6, 1e-6, 20e-6]],
-  ["sonnet-5", [2e-6, 10e-6, 0.2e-6, 4e-6]],
-  ["sonnet", [3e-6, 15e-6, 0.3e-6, 6e-6]],
-  ["haiku", [1e-6, 5e-6, 0.1e-6, 2e-6]],
-];
-
-// ════════════════════════════════════════════════════════════════════════════
-// Records.
-// ════════════════════════════════════════════════════════════════════════════
-//
-// Each NamedTuple is a readonly record and a function of the same name that
-// fills in its defaults.  NamedTuples compare by value (`lim == NO_LIMITS`);
-// records do not, so `recordEqual` is that comparison.
-
-/** Value equality over records, arrays and primitives. */
-function recordEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a === "number" && typeof b === "number") return a === b;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((x, i) => recordEqual(x, b[i]));
-  }
-  if (isDict(a) && isDict(b)) {
-    const ka = Object.keys(a), kb = Object.keys(b);
-    return ka.length === kb.length &&
-      ka.every((k) => Object.hasOwn(b, k) && recordEqual(a[k], b[k]));
-  }
-  return false;
-}
-
-/** The status-line JSON, reduced to what is actually read. */
-export interface Payload {
-  readonly current_dir: string;
-  readonly project_dir: string;
-  readonly model: string;
-  readonly model_id: string;
-  readonly ctx_window: string;      // context_window.context_window_size
-  readonly transcript: string;
-  readonly cost_usd: string;
-  readonly lines_added: string;
-  readonly lines_removed: string;
-  readonly output_style: string;
-  readonly effort: string;
-  readonly session_id: string;
-  readonly rl_session_pct: string;
-  readonly rl_session_reset: string;
-  readonly rl_weekly_pct: string;
-  readonly rl_weekly_reset: string;
-  readonly pr_number: string;
-}
-
-/** What one pass over the transcript yields for the status line.
- *
- * `tok_up` is null only when there was no transcript to read at all, which
- * is a different state from a transcript that exists and is empty: the
- * first suppresses the token segment, the second renders it as zeros.  Two
- * empty states, two renderings, and conflating them was how a fresh session
- * grew a "▴0 ▾0" that looked like a stall. */
-export interface Transcript {
-  readonly tok_up: number | null;
-  readonly tok_down: number;
-  readonly cache_pct: number;       // -1 when there is no usage data at all
-  readonly ctx_tokens: number;
-  readonly user_ts: string;
-  readonly user_text: string;
-  readonly asst_ts: string;
-  readonly asst_text: string;
-  readonly busy_s: number;          // this thread's answering; threadClock
-  readonly start_s: number;         // epoch of the first STAMPED record
-  readonly tool_s: number;          // inside a tool, less the waiting spans
-  readonly blocked_s: number;       // inside a WAITING_TOOLS call
-  readonly turn_s: number;          // epoch of the current turn's prompt
-  readonly eta: readonly number[];  // (epoch, seconds left), or ()
-  readonly agent_etas: readonly AgentEta[];
-  readonly queued: number;          // messages waiting; see queueStep
-  readonly compactions: number;     // see isCompaction
-  readonly ctx_est: boolean;        // ctx_tokens is a compaction's estimate
-  readonly shells: number;          // open background shells; scanBackground
-  readonly monitors: number;        // and Monitors, likewise
-  readonly tool_at: number;         // oldest running tool call, on a live read
-  readonly wait_at: number;         // oldest WAITING_TOOLS call, likewise
-  readonly idle_at: number;         // the last answer's end, while idle
-  readonly last_seen: number;       // its last stamped record of any kind
-  // The main thread's own figures, off this file alone, before the agents'
-  // requests are added: what the redesign's 🤖💬 row counts.  Its
-  // compactions are in the dollars, not in the tokens.
-  readonly own_tok_up: number | null;
-  readonly own_tok_down: number;
-  readonly own_cache_pct: number;   // -1 when it billed nothing
-  readonly own_usd: number;         // the parts below, totalled
-  readonly own_parts: readonly (readonly [number | null, number])[];
-                                    // (epoch, dollars) per own request and
-                                    // compaction, as Turn.parts
-  readonly own_est: boolean;        // own_usd counts a compaction's estimate
-  readonly lines_added: number;     // what the main thread wrote; agentDiff
-  readonly lines_removed: number;
-  readonly prompt_id: string;       // the turn opened last: its promptId
-  readonly turn_index: number | null;   // and turnIndex; _stampTurnId
-  readonly session_name: string;    // the session's name, /rename's, and
-  readonly session_color: string;   // its colour; foldSessionName
-}
-
-type TranscriptFirst = "tok_up" | "tok_down" | "cache_pct" | "ctx_tokens" |
-  "user_ts" | "user_text" | "asst_ts" | "asst_text" | "busy_s" | "start_s";
-
-function transcript(
-  t: Pick<Transcript, TranscriptFirst> & Partial<Transcript>): Transcript {
-  return {
-    tool_s: 0.0, blocked_s: 0.0, turn_s: 0.0, eta: [], agent_etas: [],
-    queued: 0, compactions: 0, ctx_est: false, shells: 0, monitors: 0,
-    tool_at: 0.0, wait_at: 0.0, idle_at: 0.0, last_seen: 0.0,
-    own_tok_up: null, own_tok_down: 0, own_cache_pct: -1, own_usd: 0.0,
-    own_parts: [], own_est: false,
-    lines_added: 0, lines_removed: 0, prompt_id: "", turn_index: null,
-    session_name: "", session_color: "", ...t,
-  };
-}
-
-export const EMPTY_TRANSCRIPT: Transcript = transcript({
-  tok_up: null, tok_down: 0, cache_pct: -1, ctx_tokens: 0, user_ts: "",
-  user_text: "", asst_ts: "", asst_text: "", busy_s: 0.0, start_s: 0.0,
-});
-
-/** What a thread is doing and when it entered that state (null where an
- * agent's pending call or transcript carries no stamp): waiting on a
- * WAITING_TOOLS call, running another tool, idle on the main thread,
- * answering, or none (an offline read, or an agent with no transcript). */
-export type ThreadMode =
-  | { readonly kind: "wait"; readonly since: number | null }
-  | { readonly kind: "tool"; readonly since: number | null }
-  | { readonly kind: "idle"; readonly since: number }
-  | { readonly kind: "work"; readonly since: number | null }
-  | { readonly kind: "none" };
-
-/** What the main thread is doing from `tr`: a wait ranks before a tool
- * call, as on subagents, then idle, then answering, else none. */
-export function threadMode(tr: Transcript): ThreadMode {
-  if (tr.wait_at) return { kind: "wait", since: tr.wait_at };
-  if (tr.tool_at) return { kind: "tool", since: tr.tool_at };
-  if (tr.idle_at) return { kind: "idle", since: tr.idle_at };
-  if (tr.last_seen) return { kind: "work", since: tr.last_seen };
-  return { kind: "none" };
-}
-
-export interface Git {
-  readonly in_git: boolean;
-  readonly branch: string;
-  readonly dirty: boolean;
-  readonly toplevel: string;
-  readonly main_root: string;
-  readonly is_worktree: boolean;
-}
-
-export const NO_GIT: Git = {
-  in_git: false, branch: "", dirty: false, toplevel: "", main_root: "",
-  is_worktree: false,
-};
-
-// The two plan windows, Limits, are claude_sources.ts's: the usage-source
-// reader fills them, and one definition serves both modules.
-export { NO_LIMITS } from "./claude_sources.ts";
-export type { Limits } from "./claude_sources.ts";
-
-/** Where the money went, as whole percent of a bill: 📖 cache reads and 📝
- * cache writes, for the turn just answered and for the session.  null is a
- * figure that could not be derived and draws "?". */
-export interface CacheShares {
-  readonly turn_read: number | null;
-  readonly turn_write: number | null;
-  readonly sess_read: number | null;
-  readonly sess_write: number | null;
-}
-
-export function cacheShares(c: Partial<CacheShares> = {}): CacheShares {
-  return { turn_read: null, turn_write: null, sess_read: null,
-    sess_write: null,
-    ...c };
-}
-
-export const NO_CACHE_SHARES: CacheShares = cacheShares();
-
-/** One prompt the user typed, and everything billed while answering it,
- * its agents' requests included. */
-export interface Turn {
-  readonly ts: string;
-  readonly text: string;
-  readonly fresh: number;
-  readonly cache_write: number;
-  readonly cache_read: number;
-  readonly out: number;
-  readonly ctx: number;             // a READING, not a sum — see readTurns
-  readonly calls: number;
-  readonly dur_s: number;
-  readonly dctx: number | null;     // growth over the previous reading
-  readonly usd_in: number;          // the bill's four parts, each priced
-  readonly usd_out: number;         // per record at its own model
-  readonly usd_cr: number;
-  readonly usd_cw: number;
-  readonly compact: boolean;
-  readonly reported: boolean;
-  readonly parts: readonly (readonly [number | null, number])[];
-  readonly agent_calls: number;
-  readonly agent_ids: readonly unknown[];
-  readonly agent: boolean;
-  readonly tool_s: number;
-  readonly blocked_s: number;
-  readonly agent_model_s: number;
-  readonly agent_tool_s: number;
-  readonly agent_id: string;
-  readonly agent_name: string;
-  readonly prompt_id: string;
-  readonly turn_index: number | null;
-  readonly lines_added: number;     // what the turn wrote, its agents'
-  readonly lines_removed: number;   // included; see diffLines
-  readonly eta: readonly number[];  // (epoch, seconds left) off the last ETA
-                                    // the turn reported, kept when it ends
-}
-
-type TurnFirst = "ts" | "text" | "fresh" | "cache_write" | "cache_read" |
-  "out" | "ctx" | "calls" | "dur_s" | "dctx" | "usd_in" | "usd_out" |
-  "usd_cr" |
-  "usd_cw";
-
-export function turn(t: Pick<Turn, TurnFirst> & Partial<Turn>): Turn {
-  return {
-    compact: false, reported: false, parts: [], agent_calls: 0, agent_ids: [],
-    agent: false, tool_s: 0.0, blocked_s: 0.0, agent_model_s: 0.0,
-    agent_tool_s: 0.0, agent_id: "", agent_name: "", prompt_id: "",
-    turn_index: null, lines_added: 0, lines_removed: 0, eta: [], ...t,
-  };
-}
-
-/** One billed request from an agent's transcript, with what is needed to
- * file it under a turn of the main transcript.  See agentRecords. */
-export interface AgentRec {
-  readonly epoch: number | null;
-  readonly ms: number | null;       // the stamp in epoch ms (tsEpochMs)
-  readonly prompt_id: unknown;      // "" where the agent file never said
-  readonly model: unknown;
-  readonly fresh: number;
-  readonly cache_write: number;
-  readonly cache_read: number;
-  readonly out: number;
-  readonly request_id: unknown;
-  readonly path: string;            // the agent file, for the offsets the
-  readonly offset: number;          // Stop hook keeps — see agentOffsets
-  readonly model_s: number;         // the agent's 🤖 and 🔧 since its
-  readonly tool_s: number;          // previous billed request; splitClock
-  readonly lines_added: number;     // and what it wrote since then, filed
-  readonly lines_removed: number;   // the same way; see _readAgentBytes
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -480,165 +210,18 @@ export function _dedupeUsage(records: readonly Rec[]): Rec[] {
 /** One record's bill, split four ways, at its own model's rates. */
 export function _usd(model: unknown, fresh: number, cw: number, cr: number,
   out: number): Prices {
-  const [pi, po, pr, pw] = _price(model);
-  return [fresh * pi, out * po, cr * pr, cw * pw];
-}
-
-// Pictographs whose DEFAULT PRESENTATION IS TEXT, as sorted ranges.
-//
-// EAW_WIDE blankets 1F300-1FBFF as two columns, and that blanket is wrong
-// for about 1,600 codepoints in it.  UAX #11 gives Wide to a pictograph
-// whose default presentation is emoji and Neutral to the rest, so this
-// table is the blanket's exceptions: 🛢 U+1F6E2, 🕰 U+1F570, 🗓, 🗑, 🎟, 🌡
-// and the rest of that family.  With no emoji presentation they are drawn
-// from whatever text font the terminal reaches for — one column in some,
-// two in others.  It is used by squash, to escape the ones that turn up in
-// chat text, where nobody vets the glyphs.  Regional indicators are in here
-// too: a flag is two of them, and the terminal decides how wide.
-//
-// Generated from unicodedata (UCD 15.0.0).  KEEP IT SORTED — the scan stops
-// at the first range starting above the codepoint.
-const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
-  [126976, 126979], [126981, 127182], [127184, 127373], [127375, 127376],
-  [127387, 127487], [127491, 127503], [127548, 127551], [127561, 127567],
-  [127570, 127583], [127590, 127743], [127777, 127788], [127798, 127798],
-  [127869, 127869], [127892, 127903], [127947, 127950], [127956, 127967],
-  [127985, 127987], [127989, 127991], [128063, 128063], [128065, 128065],
-  [128253, 128254], [128318, 128330], [128335, 128335], [128360, 128377],
-  [128379, 128404], [128407, 128419], [128421, 128506], [128592, 128639],
-  [128710, 128715], [128717, 128719], [128723, 128724], [128728, 128731],
-  [128736, 128746], [128749, 128755], [128765, 128991], [129004, 129007],
-  [129009, 129291], [129339, 129339], [129350, 129350], [129536, 129647],
-  [129661, 129663], [129673, 129679], [129726, 129726], [129734, 129741],
-  [129756, 129759], [129769, 129775], [129785, 130047],
-];
-
-/** Is this a pictograph the terminal will draw from a TEXT font?  The table
- * is sorted, so the scan stops at the first range starting above it. */
-function _textPres(cp: number): boolean {
-  for (const [lo, hi] of EAW_TEXT_PRES) {
-    if (cp < lo) return false;
-    if (cp <= hi) return true;
-  }
-  return false;
-}
-
-/** Make chat text safe to measure, and flatten it to one line.
- *
- * Chat text is the one part of the row nobody vets, and a single glyph
- * whose width is guessed wrong drags the whole metric block out of line.
- * So the glyphs that cannot be trusted are replaced by their codepoint in
- * ASCII: <27F3> in place of a reset arrow, exact in width and saying what
- * was there.  Three families qualify: U+2190-U+2BFF (arrows, misc
- * technical, misc symbols, dingbats), the variation selectors, and the
- * text-presentation pictographs of EAW_TEXT_PRES. */
-export function squash(s: string, fold: string = E_FOLD): string {
-  let out = "";
-  for (const ch of s) {
-    const cp = ch.codePointAt(0)!;
-    if ((cp >= 8592 && cp <= 11263) || (cp >= 65024 && cp <= 65039) ||
-      _textPres(cp)) {
-      out += "<" + cp.toString(16).toUpperCase() + ">";
-    } else out += ch;
-  }
-  return out.replaceAll("\n", fold).replaceAll("\t", " ").replace(/ +/g, " ");
-}
-
-// strptime's own regex for "%Y-%m-%dT%H:%M:%S", which is case-insensitive
-// and whose \d is any Unicode digit: "2026-1-5t1:2:3" is a stamp to it.
-// Matched at the start only, then held to the whole string, as strptime
-// raises "unconverted data remains" on a match that stops short.
-const STRPTIME = new RegExp(
-  "^(\\p{Nd}\\p{Nd}\\p{Nd}\\p{Nd})-(1[0-2]|0[1-9]|[1-9])" +
-  "-(3[01]|[12]\\p{Nd}|0[1-9]|[1-9]| [1-9])" +
-  "T(2[0-3]|[0-1]\\p{Nd}|\\p{Nd}):([0-5]\\p{Nd}|\\p{Nd})" +
-  ":(6[0-1]|[0-5]\\p{Nd}|\\p{Nd})", "iu");
-
-/** Epoch seconds of a UTC calendar time, for any year 1..9999: Date.UTC
- * reads a year under 100 as 1900 and more. */
-function utcEpoch(y: number, mo: number, d: number, h: number, mi: number,
-  s: number): number {
-  const t = new Date(0);
-  t.setUTCFullYear(y, mo - 1, d);
-  t.setUTCHours(h, mi, s, 0);
-  return t.getTime() / 1000;
-}
-
-/** A transcript timestamp as a Unix epoch, or null if it is not one.
- *
- * Transcript stamps are UTC with a trailing "Z"; the fraction is dropped
- * and the Z's stripped.  Not cached. */
-export function tsEpoch(ts: unknown): number | null {
-  if (!pyTruthy(ts) || typeof ts !== "string") return null;
-  const s = ts.split(".")[0].replace(/Z+$/, "");
-  const m = STRPTIME.exec(s);
-  if (!m || m[0].length !== s.length) return null;
-  const [y, mo, d, h, mi, sec] = m.slice(1).map(
-    (g) => parseInt(asciiDigits(g.trim()), 10));
-  if (y < 1 || d > daysIn(y, mo) || sec > 59) return null;
-  return utcEpoch(y, mo, d, h, mi, sec);
-}
-
-/** A transcript timestamp as Unix epoch milliseconds, its fraction of a
- * second kept, or null where tsEpoch gives none.  A fraction that is not
- * all digits counts as none. */
-export function tsEpochMs(ts: unknown): number | null {
-  const s = tsEpoch(ts);
-  if (s === null) return null;
-  const frac = String(ts).split(".")[1]?.replace(/Z+$/, "") ?? "";
-  const digits = frac.length > 0 && [...frac].every((c) => c >= "0" && c <= "9");
-  return s * 1000 + (digits ? Number("0." + frac) * 1000 : 0);
-}
-
-/** tsEpoch's inverse: a transcript-shaped UTC stamp, "" for null.  The
- * epoch is rounded to the microsecond before its second is taken. */
-export function _stampUtc(epoch: number | null): string {
-  if (epoch === null) return "";
-  const s = Math.floor(Math.round(epoch * 1e6) / 1e6);
-  const t = new Date(s * 1000);
-  const p = (n: number, w = 2) => String(n).padStart(w, "0");
-  return `${p(t.getUTCFullYear(), 4)}-${p(t.getUTCMonth() + 1)}-` +
-    `${p(t.getUTCDate())}T${p(t.getUTCHours())}:${p(t.getUTCMinutes())}:` +
-    `${p(t.getUTCSeconds())}.000Z`;
+  return usdForTokens(model, fresh, cw, cr, out);
 }
 
 /** The four prices of a model: the first MODEL_PRICE row whose key is in
  * its lowercased name, else the "opus" ceiling. */
 export function _price(model: unknown): Prices {
-  const m = printableText(pyOr(model, "")).toLowerCase();
-  for (const [key, prices] of MODEL_PRICE) {
-    if (m.includes(key)) return prices;
-  }
-  return MODEL_PRICE[0][1];
+  return priceForModel(model);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
 // Tool spans and clocks.
 // ════════════════════════════════════════════════════════════════════════════
-
-export type Span = readonly [number, number];
-/** A tool call asked for and not yet answered: when, and the tool's name. */
-export type Pending = Map<string, readonly [number, string]>;
-
-/** The length of the UNION of `spans`, in seconds.
- *
- * Overlapping spans are merged rather than added, which is the whole reason
- * this is not a sum: five agents working the same ten minutes is ten
- * minutes of the session's clock, not fifty. */
-export function unionSeconds(spans: readonly Span[]): number {
-  let total = 0.0;
-  let cur: [number, number] | null = null;
-  const sorted = spans.filter((s) => s[1] > s[0]).sort(cmpTuple);
-  for (const [lo, hi] of sorted) {
-    if (cur === null) cur = [lo, hi];
-    else if (lo <= cur[1]) cur[1] = firstMax([cur[1], hi]);
-    else {
-      total += cur[1] - cur[0];
-      cur = [lo, hi];
-    }
-  }
-  return total + (cur ? cur[1] - cur[0] : 0.0);
-}
 
 // Tools whose result IS the user's answer, so their whole span is a person
 // thinking rather than a machine working: taken out of 🔧 and given to 🚦.
@@ -739,10 +322,6 @@ const TASK_ID = /<task-id>([^<]+)<\/task-id>/;
  * stream's own. */
 export const MONITOR_EXPIRED = "<event>[Monitor expired";
 
-/** A background task's kind: a shell run in the background, or a
- * Monitor. */
-export type BgKind = "bash" | "monitor";
-
 /** What a thread knows of a background task while it runs, for the band's
  * tree: its kind, its call's label (backgroundLabel), the epoch it opened,
  * null where the record that opened it had no stamp, its call's command on
@@ -785,48 +364,6 @@ export type BgEntry =
  * phase: its calls waiting on a result, its open tasks and the latest
  * BG_ENDED_KEEP of its closed ones (scanBackground). */
 export type BgTasks = Map<string, BgEntry>;
-
-/** A background task as the band's tree draws it: its task id, its
- * kind, "bash" or "monitor", its label and the epoch it opened, null
- * where that is not known; its call's command on one line and the file
- * its output is written to, each "" or absent where not known; for one
- * that has closed, the epoch of the record that closed it, and its exit
- * code where the notification that closed it gives one (taskExit); and
- * the last line of its output with text (lastLine), absent where none is
- * known: a Monitor's off its latest event (BgRun), a shell's off its log,
- * which the plugin's hook reads. */
-export type BgTask = {
-  readonly id: string;
-  readonly kind: string;
-  readonly label: string;
-  readonly start: number | null;
-  readonly command?: string;
-  readonly output?: string;
-  readonly end?: number;
-  readonly exit?: number;
-  readonly last?: string;
-};
-
-/** How many closed background tasks a thread's BgTasks keeps, for the
- * band's tree to keep a closed task's row drawn a while
- * (`finished-within`). */
-export const BG_ENDED_KEEP = 8;
-
-/** The most characters of a call's text a background task keeps as its
- * label. */
-export const BG_LABEL_MAX = 120;
-
-/** The most characters of a call's command a background task keeps, `…`
- * among them where it was cut. */
-export const BG_COMMAND_MAX = 300;
-
-/** How many of a cut command's first characters a background task keeps;
- * the rest of BG_COMMAND_MAX, `…` aside, are its last, where a redirect
- * to its log usually stands (shell_log.ts). */
-const BG_COMMAND_HEAD = 200;
-
-/** What stands for each line break in a command kept on one line. */
-export const BG_NEWLINE = " ⏎ ";
 
 /** The tools whose calls can open a background task. */
 const BG_TOOLS: ReadonlySet<unknown> = new Set(["Bash", "Monitor"]);
@@ -1163,20 +700,7 @@ export function scanAgentEnd(r: Rec, ends: Map<string, number>): void {
   if (t !== null && t > (ends.get(aid) ?? -Infinity)) ends.set(aid, t);
 }
 
-/** Seconds inside a tool that were not waiting on someone else: a
- * subtraction of two unions, exact because `blocked` is a SUBSET of
- * `spans`. */
-export function netToolSeconds(spans: readonly Span[],
-  blocked: readonly Span[]): number {
-  return firstMax([0.0, unionSeconds(spans) - unionSeconds(blocked)]);
-}
-
-/** Run every tool call still waiting on its result on to `now`.
- *
- * Its seconds are 🔧's — or 🚦's, for a WAITING_TOOLS call — as they
- * happen, and not only once the result lands.  The caller passes a `now`
- * only for a thread that is live: a finished one's unanswered calls were
- * interrupted. */
+/** Run every tool call still waiting on its result on to `now`. */
 export function openToolSpans(pending: Pending, now: number, tools: Span[],
   waiting: Span[]): void {
   for (const [t, name] of pending.values()) {
@@ -1187,33 +711,7 @@ export function openToolSpans(pending: Pending, now: number, tools: Span[],
   }
 }
 
-/** One thread's (busy, tool, waiting) seconds, off its OWN file alone.
- *
- *   busy     the union of its work and its tools
- *   tool     its tool spans, less the ones that were waiting
- *   waiting  the waiting spans
- *
- * so that busy - tool - waiting is 🤖, the model thinking, and the age less
- * busy, plus waiting, is 🚦.  Own file alone: waiting on
- * an agent is 🚦, and the agent's work is on its row. */
-export function threadClock(work: readonly Span[], tools: readonly Span[],
-  waiting: readonly Span[]): [number, number, number] {
-  return [unionSeconds([...work, ...tools]), netToolSeconds(tools, waiting),
-    unionSeconds(waiting)];
-}
-
-/** threadClock's 🤖 and 🔧, cut into one (model, tool) pair per cut.
- *
- * Pair i is the time after cut i-1 and up to cut i.  Nothing after the last
- * cut is in any pair: agentRecords cuts an agent's clock at each billed
- * request, so its seconds can be filed under a turn the way its tokens
- * are, and a stretch past the last request is time the NEXT one will bill.
- * `cuts` must be in order.
- *
- * A sweep rather than threadClock per cut: 🤖 is the work spans less the
- * tool spans, and 🔧 the tool spans less the waiting ones, so each stretch
- * between two span ends is one or the other or neither by what is open
- * across it. */
+/** threadClock's 🤖 and 🔧, cut into one (model, tool) pair per cut. */
 export function splitClock(work: readonly Span[], tools: readonly Span[],
   waiting: readonly Span[], cuts: readonly number[]): [number, number][] {
   const out: [number, number][] = cuts.map(() => [0.0, 0.0]);
@@ -1244,65 +742,7 @@ export function splitClock(work: readonly Span[], tools: readonly Span[],
   return out;
 }
 
-/** One turn's (tool, waiting) seconds: threadClock's two, over its span,
- * clipped to [t0, t1] because the turn's own span is what durS measures. */
-export function turnClock(tools: readonly Span[], waiting: readonly Span[],
-  t0: number | null, t1: number | null): [number, number] {
-  if (t0 === null || t1 === null || t1 <= t0) return [0.0, 0.0];
-  const clip = (spans: readonly Span[]): Span[] =>
-    spans.map(([lo, hi]) => [firstMax([lo, t0]), firstMin([hi, t1])]);
-  const tc = clip(tools), wc = clip(waiting);
-  return [netToolSeconds(tc, wc), unionSeconds(wc)];
-}
-
-/** The receipt's ⌛🤖: the turn's span less its tool and waiting seconds,
- * clamped at zero. */
-export function turnModelS(t: Turn): number {
-  return firstMax([0.0, t.dur_s - t.tool_s - t.blocked_s]);
-}
-
-/** The receipt's ⌛🤖 and 🔧 for a row: the main thread's, plus its
- * agents', which are agent-seconds and can outrun the turn. */
-export function turnTimes(t: Turn): [number, number] {
-  return [turnModelS(t) + t.agent_model_s, t.tool_s + t.agent_tool_s];
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// ETA reports.
-// ════════════════════════════════════════════════════════════════════════════
-
-// The skill that has an agent report its ETA, and the line it has it write:
-//
-//     ⛳ skills/coding-agent-usage-line-report-eta: ETA 4m
-//
-// The skill's path is the part matched, and the flag may be missing.
-// Backticks and bold around the line are forgiven.  A run of
-// figure-and-unit pairs (`6h30m`) is one figure, E_ETA_INF in its place
-// is an agent waiting on something with no time estimate, and a few words
-// after a dash are not read.
-//
-// Its ^ and $ are at a "\n" alone, as re.MULTILINE's are; JavaScript's m
-// flag also breaks at "\r", U+2028 and U+2029, so the line ends are spelt
-// out as lookarounds instead.  \d is Unicode's, \p{Nd}.
-const ETA_SKILL = "coding-agent-usage-line-report-eta";
-const ETA_PART = String.raw`\p{Nd}+(?:\.\p{Nd}+)? ?[smh]`;
-export const ETA_LINE = new RegExp(
-  String.raw`(?<![^\n])[ \t\x60*]*(?:${E_ETA_REPORT}` +
-  String.raw`[ \t]*)?skills/${ETA_SKILL}: ETA (${E_ETA_INF}|${ETA_PART}` +
-  String.raw`(?:[ \t]*${ETA_PART})*)(?:[ \t]+[—–\-][ \t]` +
-  String.raw`[^\n]*?)?[ \t\x60*]*(?![^\n])`, "gu");
-const ETA_SPLIT = /(\p{Nd}+(?:\.\p{Nd}+)?) ?([smh])/gu;
-const ETA_UNIT_S: Readonly<Record<string, number>> =
-  { s: 1.0, m: 60.0, h: 3600.0 };
-
-/** (epoch, seconds left) off the LAST ETA report in `records`, or [].
- * An E_ETA_INF report has Infinity left.
- *
- * Only what the agent itself wrote counts: the text blocks of assistant
- * records.  A tool result that quotes the line, or the skill's text
- * arriving as a user message, is not a report.  The epoch is the record's
- * own stamp, which is what lets the row count the estimate down between
- * reports. */
+/** (epoch, seconds left) off the LAST ETA report in `records`, or []. */
 export function etaReport(records: readonly unknown[]): number[] {
   let last: number[] = [];
   for (const r of records) {
@@ -1311,64 +751,14 @@ export function etaReport(records: readonly unknown[]): number[] {
     if (!Array.isArray(content)) continue;
     for (const block of content) {
       if (!isDict(block) || pyGet(block, "type") !== "text") continue;
-      const hits = [...printableText(pyOr(pyGet(block, "text"), ""))
-        .matchAll(ETA_LINE)].map((m) => m[1]);
+      const secs = parseEtaSeconds(pyOr(pyGet(block, "text"), ""));
       const epoch = tsEpoch(pyOr(pyGet(r, "timestamp"), ""));
-      if (hits.length && epoch !== null) {
-        const hit = hits[hits.length - 1];
-        let secs = hit === E_ETA_INF ? Infinity : 0;
-        for (const [, n, unit] of hit.matchAll(ETA_SPLIT)) {
-          secs += parseFloat(asciiDigits(n)) * ETA_UNIT_S[unit];
-        }
+      if (secs !== null && epoch !== null) {
         last = [epoch, secs];
       }
     }
   }
   return last;
-}
-
-/** One ETA report: when it was written, in epoch seconds, and the seconds
- * it said were left (Infinity for an ∞ report, 0 for a sign-off). */
-export type EtaReport = { readonly at: number; readonly left: number };
-
-/** An EtaReport off `[epoch, seconds left]`, or null for none. */
-export function parseEtaReport(eta: unknown): EtaReport | null {
-  if (!Array.isArray(eta) || eta.length < 2) return null;
-  const at = Number(eta[0]), left = Number(eta[1]);
-  return Number.isNaN(at) || Number.isNaN(left) ? null : { at, left };
-}
-
-function isEtaArray(
-  eta: EtaReport | readonly number[],
-): eta is readonly number[] {
-  return Array.isArray(eta);
-}
-
-/** When an ETA says its run ends: the report's epoch plus the time it said
- * was left.  null only for no report.  A report of zero is the skill's
- * sign-off, and says the run ends at the report. */
-export function etaFinish(eta: EtaReport): number;
-export function etaFinish(
-  eta: EtaReport | readonly number[] | null,
-): number | null;
-export function etaFinish(
-  eta: EtaReport | readonly number[] | null,
-): number | null {
-  if (eta === null) return null;
-  if (!isEtaArray(eta)) return eta.at + eta.left;
-  if (eta.length === 0) return null;
-  return eta[0] + eta[1];
-}
-
-/** An ETA report as a fold saves it.  JSON has no infinity, so an
- * E_ETA_INF report's seconds left are saved as null. */
-export function etaJson(eta: readonly number[]): (number | null)[] {
-  return eta.map((x) => Number.isFinite(x) ? x : null);
-}
-
-/** An ETA report as etaJson saved it, its null seconds left Infinity. */
-export function etaOfJson(eta: readonly (number | null)[]): number[] {
-  return eta.map((x) => x ?? Infinity);
 }
 
 /** The tool a subagent hands its final report back with.  The call ends
@@ -2283,10 +1673,6 @@ export function inboxTally(sent: ReadonlyMap<string, number[]>,
 // ════════════════════════════════════════════════════════════════════════════
 // The status line's pass over the transcript.
 // ════════════════════════════════════════════════════════════════════════════
-
-/** An agent's (finish, last record), and as agentRecordsOf gives it, its
- * id after them. */
-export type AgentEta = readonly [number | null, number | null, string?];
 
 /** The agents' ETAs as (finish, last record), less each agent the main
  * transcript says ended after its last record. */

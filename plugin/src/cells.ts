@@ -39,8 +39,8 @@ import type { Span } from "./spans.ts";
 import {
   asciiDigits, charSlice, firstMax, fixed, intText, stripEnd, toFloat,
 } from "./exact.ts";
-import { etaFinish, squash, threadMode } from "./claude_records.ts";
-import type { AgentEta, EtaReport, Git, Transcript } from "./claude_records.ts";
+import { etaFinish, squash, threadMode } from "./transcript_math.ts";
+import type { AgentEta, EtaReport, Git, Transcript } from "./transcript_math.ts";
 import { hidden } from "./grid.ts";
 import type { Piece } from "./grid.ts";
 
