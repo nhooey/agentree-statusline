@@ -15,7 +15,7 @@
 // in the process's TZ, which the edge sets from `clock.tz` before drawing.
 import {
   CHROME_DEPTH, E_ACCT, E_DATE, E_PHASE_END, E_PHASE_PAUSE, E_PHASE_RUN,
-  E_TOOL, E_WORK, GRID_CELLS, QUIET_WARN_S, STALE_MARK_S,
+  E_TOOL, E_WAIT, E_WORK, GRID_CELLS, QUIET_WARN_S, STALE_MARK_S,
 } from "./spec.ts";
 import { durFmt, grade, padVal, visWidth } from "./formatting.ts";
 import type { Settings } from "./formatting.ts";
@@ -24,7 +24,7 @@ import type { Span } from "./spans.ts";
 import { isDict } from "./py.ts";
 import { charLen, charSlice, stripEnd, toFloat } from "./exact.ts";
 import {
-  W_CACHE_READ, W_CACHE_WRITE, parseEtaReport, tsEpoch,
+  W_CACHE_READ, W_CACHE_WRITE, parseEtaReport, threadMode, tsEpoch,
 } from "./claude_records.ts";
 import type {
   BgTask, Git, Payload, Transcript, Turn,
@@ -35,7 +35,7 @@ import {
 } from "./figures.ts";
 import {
   CELLS, SIDE_MARKS, accountLabel, cacheRate, etaClock, etaShown, hms,
-  inheritEta, liveFinishes, mainDoing, mainLabel, projectName, sessionLabel,
+  inheritEta, liveFinishes, mainLabel, projectName, sessionLabel,
   sessionThemeKey, turnLabel, untilReset, workspacePieces, ymd,
 } from "./cells.ts";
 import type { EtaPhase, PlanKey, PlanWindow, Workspace } from "./cells.ts";
@@ -440,9 +440,9 @@ function turnClock(t: Turn, tr: Transcript, now: number, phase: Phase):
 /** 🔧 and how long the main thread's tool has run, in 🛫's column, padded
  * to the rate's width; null while no tool runs. */
 function toolCell(st: Settings, tr: Transcript, now: number): Span[] | null {
-  const [mark, since] = mainDoing(tr);
-  if (mark !== E_TOOL) return null;
-  const secs = Math.max(0.0, now - since);
+  const m = threadMode(tr);
+  if (m.kind !== "tool" || m.since === null) return null;
+  const secs = Math.max(0.0, now - m.since);
   const fig = durFmt(st, secs);
   return [span(E_TOOL + " "),
     paint(grade("duration", "F_PRW", fig, st.colourMode), padVal(st, 4, fig))];
@@ -454,13 +454,25 @@ function toolCell(st: Settings, tr: Transcript, now: number): Span[] | null {
  * runs, which 🎤's 🛫 column says (toolCell). */
 function doingCell(st: Settings, tr: Transcript, now: number):
   Span[] | null {
-  const [mark, since] = mainDoing(tr);
-  if (!mark || mark === E_TOOL) return null;
-  const secs = Math.max(0.0, now - since);
-  const amber = mark === E_WORK && secs >= QUIET_WARN_S;
-  const fig = durFmt(st, secs);
-  return [span(mark + " "), paint(amber ? ink("F_AMB")
-    : grade("duration", "F_PRW", fig, st.colourMode), padVal(st, 4, fig))];
+  const m = threadMode(tr);
+  switch (m.kind) {
+    case "none":
+    case "tool":
+      return null;
+    case "wait":
+    case "idle":
+    case "work": {
+      if (m.since === null) return null;
+      const mark = m.kind === "work" ? E_WORK : E_WAIT;
+      const secs = Math.max(0.0, now - m.since);
+      const amber = m.kind === "work" && secs >= QUIET_WARN_S;
+      const fig = durFmt(st, secs);
+      return [span(mark + " "), paint(amber ? ink("F_AMB")
+        : grade("duration", "F_PRW", fig, st.colourMode), padVal(st, 4, fig))];
+    }
+  }
+  const unreachable: never = m;
+  return unreachable;
 }
 
 /** 🤖: the main thread alone, before its agents' figures are added.  The
@@ -584,8 +596,8 @@ function treeInput(fig: Dict, session: Row | null, main: Row | null,
   return {
     session, main, turn,
     workspace: workspaceOf(fig, ""),
-    mainPhase: !running ? E_PHASE_END : tr.wait_at ? E_PHASE_PAUSE
-      : E_PHASE_RUN,
+    mainPhase: !running ? E_PHASE_END
+      : threadMode(tr).kind === "wait" ? E_PHASE_PAUSE : E_PHASE_RUN,
     mainInbox: running ? tr.queued : 0,
     mainProgress: typeof doc?.main_progress === "string"
       ? doc.main_progress : "",

@@ -39,7 +39,7 @@ import type { Span } from "./spans.ts";
 import {
   asciiDigits, charSlice, firstMax, fixed, intText, stripEnd, toFloat,
 } from "./exact.ts";
-import { etaFinish } from "./claude_records.ts";
+import { etaFinish, threadMode } from "./claude_records.ts";
 import type { AgentEta, EtaReport, Git, Transcript } from "./claude_records.ts";
 import { hidden } from "./grid.ts";
 import type { Piece } from "./grid.ts";
@@ -152,11 +152,20 @@ function rate(st: Settings, perSecond: number | null,
 /** What the main thread is doing, as the Doing mark and the epoch it
  * started; ["", 0] on an offline read. */
 export function mainDoing(tr: Transcript): [string, number] {
-  if (tr.tool_at) return [E_TOOL, tr.tool_at];
-  if (tr.wait_at) return [E_WAIT, tr.wait_at];
-  if (tr.idle_at) return [E_WAIT, tr.idle_at];
-  if (tr.last_seen) return [E_WORK, tr.last_seen];
-  return ["", 0.0];
+  const m = threadMode(tr);
+  switch (m.kind) {
+    case "wait":
+    case "idle":
+      return [E_WAIT, m.since ?? 0.0];
+    case "tool":
+      return [E_TOOL, m.since ?? 0.0];
+    case "work":
+      return [E_WORK, m.since ?? 0.0];
+    case "none":
+      return ["", 0.0];
+  }
+  const unreachable: never = m;
+  return unreachable;
 }
 
 /** The cost cell from a cost as text, "💰115 ", under `mark`, the

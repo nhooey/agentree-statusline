@@ -11,9 +11,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as cells from "../src/cells.ts";
 import type { EtaPhase, EtaShown } from "../src/cells.ts";
-import { etaFinish, parseEtaReport } from "../src/claude_records.ts";
-import type { EtaReport } from "../src/claude_records.ts";
-import { parseStatus, stopped } from "../src/agent_lifecycle.ts";
+import {
+  EMPTY_TRANSCRIPT, etaFinish, parseEtaReport, threadMode,
+} from "../src/claude_records.ts";
+import type { EtaReport, ThreadMode } from "../src/claude_records.ts";
+import {
+  agentThreadMode, parseStatus, stopped,
+} from "../src/agent_lifecycle.ts";
 import * as fm from "../src/formatting.ts";
 import type { Env, Settings } from "../src/formatting.ts";
 import { paint, span } from "../src/spans.ts";
@@ -343,5 +347,80 @@ test("etaShown and CELLS.eta match the tuple oracle over 10000 " +
     const gotAgent = cells.CELLS.eta(st, cells.etaShown(ownAg, inhAg, startMs,
       now, agPhase));
     assert.deepEqual(gotAgent, wantAgent, `agent seed ${i}`);
+  }
+});
+
+test("threadMode: main thread ranks wait before tool, then idle, then work",
+  () => {
+    const cases: readonly {
+      name: string;
+      tool_at: number;
+      wait_at: number;
+      idle_at: number;
+      last_seen: number;
+      want: ThreadMode;
+    }[] = [
+      { name: "all zero -> none",
+        tool_at: 0, wait_at: 0, idle_at: 0, last_seen: 0,
+        want: { kind: "none" } },
+      { name: "last_seen alone -> work",
+        tool_at: 0, wait_at: 0, idle_at: 0, last_seen: 100,
+        want: { kind: "work", since: 100 } },
+      { name: "idle_at beats last_seen",
+        tool_at: 0, wait_at: 0, idle_at: 200, last_seen: 100,
+        want: { kind: "idle", since: 200 } },
+      { name: "tool_at beats idle_at and last_seen",
+        tool_at: 300, wait_at: 0, idle_at: 200, last_seen: 100,
+        want: { kind: "tool", since: 300 } },
+      { name: "wait_at beats tool_at, idle_at and last_seen",
+        tool_at: 300, wait_at: 400, idle_at: 200, last_seen: 100,
+        want: { kind: "wait", since: 400 } },
+    ];
+    for (const c of cases) {
+      assert.deepEqual(
+        threadMode({
+          ...EMPTY_TRANSCRIPT,
+          tool_at: c.tool_at,
+          wait_at: c.wait_at,
+          idle_at: c.idle_at,
+          last_seen: c.last_seen,
+        }),
+        c.want,
+        c.name,
+      );
+    }
+  });
+
+test("agentThreadMode: running agent ranks wait before tool, then work", () => {
+  const cases: readonly {
+    name: string;
+    usage: unknown;
+    want: ThreadMode;
+  }[] = [
+    { name: "no transcript (eta null) -> none",
+      usage: { eta: null, pending: [[100, "Bash"]], last_seen: 50 },
+      want: { kind: "none" } },
+    { name: "no pending calls, no last_seen -> work with null since",
+      usage: { eta: [], pending: [], last_seen: null },
+      want: { kind: "work", since: null } },
+    { name: "no pending calls -> work from last_seen",
+      usage: { eta: [], pending: [], last_seen: 50 },
+      want: { kind: "work", since: 50 } },
+    { name: "pending tools -> earliest tool stamp",
+      usage: { eta: [], pending: [[200, "Read"], [150, "Bash"]], last_seen: 50 },
+      want: { kind: "tool", since: 150 } },
+    { name: "waiting tool beats other pending tool, earliest wait stamp",
+      usage: {
+        eta: [],
+        pending: [[100, "Bash"], [250, "AskUserQuestion"], [200, "ExitPlanMode"]],
+        last_seen: 50,
+      },
+      want: { kind: "wait", since: 200 } },
+    { name: "unstamped pending call -> null since",
+      usage: { eta: [], pending: [[null, "Bash"]], last_seen: 50 },
+      want: { kind: "tool", since: null } },
+  ];
+  for (const c of cases) {
+    assert.deepEqual(agentThreadMode(c.usage), c.want, c.name);
   }
 });

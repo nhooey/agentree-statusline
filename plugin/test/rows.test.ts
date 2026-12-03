@@ -730,6 +730,12 @@ test("🎤 carries the model and 🛫, and a running tool's time in 🛫's colum
   const t = inZone(tooled, () => bandRows(st, tooled, opts));
   assert.match(text(t.turn.cells.rate), /^🔧 +1\.5m$/);
   assert.ok(!t.main.label.some((p) => p.path === "chat.doing"));
+  // A wait ranks before a running tool: 🚦 on 🤖, and 🎤 keeps the rate.
+  const waited = { ...fig, transcript: { ...(fig.transcript as Dict),
+    tool_at: now - 90, wait_at: now - 30 } };
+  const w = inZone(waited, () => bandRows(st, waited, opts));
+  assert.match(text(w.turn.cells.rate), /^🛫 [ \d.]{3}[kM ]$/);
+  assert.match(text(w.main.cells.rate), /^🚦 +30s$/);
 });
 
 test("🎤's ⌛ counts to now while the turn runs, and is dur_s between turns",
