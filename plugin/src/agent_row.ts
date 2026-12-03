@@ -10,8 +10,9 @@
 // included, else the default.  So a usage that is null, or holds only
 // some fields, reads as one with the defaults.
 import {
-  E_GIT_OK, E_MODE_MONITOR, E_MODE_SHELL, E_PHASE_END, E_PHASE_PAUSE,
-  E_PHASE_RUN, E_WORK, MAG_SHARE_AGENT, QUIET_S, QUIET_WARN_S,
+  E_GIT_OK, E_MODE_MONITOR, E_MODE_SHELL, E_PHASE_DONE, E_PHASE_END,
+  E_PHASE_PAUSE, E_PHASE_RUN, E_WORK, MAG_SHARE_AGENT, QUIET_S,
+  QUIET_WARN_S,
 } from "./spec.ts";
 import { durFmt, grade, padVal, seg, visWidth } from "./formatting.ts";
 import type { Settings } from "./formatting.ts";
@@ -30,18 +31,22 @@ import {
 import type { Lifecycle, TaskStatus } from "./agent_lifecycle.ts";
 import type { Limits } from "./claude_sources.ts";
 import {
-  A_RATE_W, CELLS, etaShown, inheritEta, renderBackground, renderCompactions,
-  renderInbox, renderKids, renderKind,
+  A_RATE_W, CELLS, etaShown, inheritEta, progressPiece, renderBackground,
+  renderCompactions, renderInbox, renderKids, renderKind,
 } from "./cells.ts";
 import type { EtaPhase } from "./cells.ts";
-import type { Piece } from "./grid.ts";
+import { PAYER_GLYPHS, partsSince } from "./spending.ts";
+import type { Payer } from "./spending.ts";
+import type { TreeTask } from "./subagent_tasks.ts";
+import type { Piece, Row } from "./grid.ts";
 
-export const A_STATE_W = 2, A_TICK_S = 5.0;
+export const A_STATE_W = 2;
+const A_TICK_S = 5.0;
 // The 🤖 state trades its rate for how long the agent has been quiet; see
 // renderDoing.
-export const A_SILENT_S = QUIET_S, A_SILENT_WARN_S = QUIET_WARN_S;
+const A_SILENT_S = QUIET_S, A_SILENT_WARN_S = QUIET_WARN_S;
 // The blanks between the label's name, branch and activity.
-export const A_LABEL_GAP = 2;
+const A_LABEL_GAP = 2;
 
 // ════════════════════════════════════════════════════════════════════════════
 // Reading the prepared records.
@@ -78,7 +83,7 @@ function msToS(v: unknown): number | null {
 }
 
 /** The task dicts that draw a row: a dict with a true id. */
-export function hasId(t: unknown): t is Dict {
+function hasId(t: unknown): t is Dict {
   return isDict(t) && pyTruthy(t.id);
 }
 
@@ -88,7 +93,7 @@ export function hasId(t: unknown): t is Dict {
 
 /** Tokens a second over the task's samples, A_TICK_S apart; null unless
  * running with two samples toFloat reads. */
-export function tokenRate(samples: unknown, s: TaskStatus): number | null {
+function tokenRate(samples: unknown, s: TaskStatus): number | null {
   if (s.kind !== "running" || !Array.isArray(samples) || samples.length < 2) {
     return null;
   }
@@ -108,7 +113,7 @@ function phaseSpan(phase: string): Span {
 
 /** How many background tasks of `kind` the agent has not heard the end
  * of; 0 once it stopped, its tasks stopping with it. */
-export function backgroundCount(s: TaskStatus, usage: unknown,
+function backgroundCount(s: TaskStatus, usage: unknown,
   kind: string): number {
   if (stopped(s)) return 0;
   return uaList(usage, "background").filter((b) => b[1] === kind).length;
@@ -116,7 +121,7 @@ export function backgroundCount(s: TaskStatus, usage: unknown,
 
 /** Seconds from the earlier of `first` and startTime to now, or to `end`;
  * null with neither start. */
-export function agentElapsed(startMs: unknown, now: number | null,
+function agentElapsed(startMs: unknown, now: number | null,
   end: number | null = null, first: number | null = null): number | null {
   const starts = first === null ? [] : [first];
   const s = msToS(startMs);
@@ -153,7 +158,7 @@ export function runningParents(prepared: readonly Prepared[]): Set<string> {
 
 /** The epoch the agent of status `s` entered the state `lc.mode` names,
  * or null. */
-export function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
+function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
   task: unknown = null): number | null {
   switch (s.kind) {
     case "running": {
@@ -177,7 +182,7 @@ export function stateSince(s: TaskStatus, lc: Lifecycle, usage: unknown,
 /** What the agent of status `s` is doing at `now`, and for how long: the
  * mode mark, then the time since stateSince, or 🤖's rate while its
  * records keep landing. */
-export function renderDoing(st: Settings, s: TaskStatus, lc: Lifecycle,
+function renderDoing(st: Settings, s: TaskStatus, lc: Lifecycle,
   usage: unknown, rate: number | null, now: number,
   task: unknown = null): Span[] {
   const mode = lc.mode;
@@ -247,7 +252,7 @@ export function inheritedEtas(prepared: readonly Prepared[]):
 
 /** The widest 📨, 🤏, 💻 and 📡 cells over the rows, each 0 where no row
  * draws one, so a count any row needs keeps its column on every row. */
-export type PanelWidths = {
+type PanelWidths = {
   readonly inbox: number;
   readonly compact: number;
   readonly shells: number;
@@ -377,4 +382,71 @@ export function agentLabel(st: Settings, task: Dict, usage: unknown,
     out.push({ path, spans: [span(text, colour), ...gap], drop: 0 });
   });
   return out;
+}
+
+/** The lifecycle of `t` at `now`, with an agent under it at work where
+ * `busy` has it. */
+export function lifecycleOf(t: TreeTask, busy: ReadonlySet<string>,
+  now: number): Lifecycle {
+  return lifecycle(parseStatus(t.task.status), t.usage,
+    busy.has(String(t.task.id)), now);
+}
+
+/** The paying credit pool for an agent row's spending column. */
+export type AgentSpending = {
+  readonly kind: Payer;
+  readonly since: number | null;
+};
+
+/** `cells` with the column after 💰 for `t` when `pay` is paying other than
+ * the plan: its parts from `pay.since` on, under its glyph. */
+function spendOn<C extends { readonly [key: string]: readonly Span[] }>(
+  st: Settings, pay: AgentSpending | null, t: TreeTask, cells: C):
+  C | (C & { readonly spend: readonly Span[] }) {
+  if (!pay) return cells;
+  const raw = t.usage?.parts;
+  const parts = Array.isArray(raw) ? raw as [number | null, number][] : [];
+  if (!parts.length) return cells;
+  return { ...cells, spend: CELLS.spend(st, PAYER_GLYPHS[pay.kind],
+    partsSince(parts, pay.since)) };
+}
+
+/** Options for building one agent Row (live tree or stamped receipt). */
+type AgentRowOpts = {
+  readonly limits: Limits;
+  readonly now: number;
+  readonly eta: Eta;
+  readonly waitingOn: boolean;
+  readonly spending?: AgentSpending | null;
+  readonly kids?: number;
+  readonly hideBg?: boolean;
+  readonly stamped?: boolean;
+  readonly agentId?: string;
+};
+
+/** One agent's grid Row: its label (with progress text, optional folded
+ * child count, optional hidden background counts, and 🏁 in place of ⚫
+ * when `stamped`) and its cells (with the paying pool's spending column
+ * when `spending` is set). */
+export function agentRow(st: Settings, t: TreeTask, opts: AgentRowOpts): Row {
+  let label = agentLabel(st, t.task, t.usage, t.meta, opts.waitingOn,
+    opts.kids ?? 0, 0, null, true, opts.now);
+  if (opts.hideBg) {
+    label = label.filter((p) => p.path !== "state.shells" &&
+      p.path !== "state.monitors");
+  }
+  if (opts.stamped) {
+    label = label.map((p) => p.path === "name.kind"
+      ? { ...p, spans: p.spans.map((s) => ({ ...s,
+        text: s.text.replace(E_PHASE_END, E_PHASE_DONE) })) } : p);
+  }
+  const cells = spendOn(st, opts.spending ?? null, t,
+    agentCells(st, t.task, t.usage, t.meta, t.shares, opts.limits, opts.now,
+      opts.eta, opts.waitingOn));
+  return {
+    scope: "agent",
+    ...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}),
+    label: [...label, ...progressPiece(t.progress)],
+    cells,
+  };
 }

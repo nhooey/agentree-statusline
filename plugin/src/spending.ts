@@ -89,7 +89,7 @@ export function payingCredit(payer: Payer, credits: unknown, now: number):
 
 /** The pool paying for a session and since when: null `since` for one
  * that has paid all along. */
-export type Spell = {
+type Spell = {
   readonly session: string;
   readonly kind: Payer | null;
   readonly since: number | null;
@@ -134,7 +134,7 @@ export function turnSince(t: Turn, since: number | null): number {
 }
 
 /** A credit's balance as a reading before the session gave it. */
-export type Bracket = {
+type Bracket = {
   readonly session: string;
   readonly id: string;
   readonly remaining: number;
@@ -200,7 +200,7 @@ export function spendingOf(spell: Spell, openTurn: Turn | null,
 }
 
 /** What the edge keeps between loads: the spell and the bracket. */
-export type Kept = {
+type Kept = {
   readonly spell: Spell | null;
   readonly bracket: Bracket | null;
 };
@@ -247,7 +247,7 @@ export const SPENDING_PREFIX = "spending:";
  * the plan's windows reset within one, so a start older than the longest
  * month belongs to a period already over; and the store, one JSON file
  * for every session, stays small. */
-export const SPENDING_KEEP_S = 31 * 86400;
+const SPENDING_KEEP_S = 31 * 86400;
 
 /** Whether a store entry, `{spell, bracket, saved_at}`, is past keeping
  * at `now`: saved more than SPENDING_KEEP_S ago, or of no shape that says

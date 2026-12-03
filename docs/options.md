@@ -221,7 +221,7 @@ It is drawn nowhere live, so its `place` is always `footer` and its `live` alway
 
 `finished-within` is how many seconds a row of the band's tree that finished stays drawn where it stood, ⚫ and its figures as they ended, before it goes: a subagent that ended, and a background shell or Monitor that closed.
 The rows above a finished one stay drawn with it, so it keeps its place in the tree.
-It counts from when the row finished, the agent's last record or the record that closed the task, so a reload does not start it again.
+It counts from when the row finished — the agent's last record (or, for one parked on its ETA, the ETA's run-out where that is later) or the record that closed the task — so a reload does not start it again.
 The defaults say 120; 0 drops a row at once.
 
 The tree draws every row it holds, however many subagents there are; scroll the band, or fold a row (⊟ ⊞) to hide its subtree ([The tree](layout.md#the-tree)).

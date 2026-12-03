@@ -240,7 +240,7 @@ With seven subagents at work (the render above with `--agents corpus/01-mixed --
      ├─ 💻    🟢 Run the plugin tests  Tests: 212 passed, 212 total             ⌛6.2m
      ╰─ 📡    🟢 Watch PR #38 for comments  2 new review comments               ⌛ 25m
   ```
-- **Finished agents.** A subagent that ends keeps its own row where it stood, ⚫ and its figures as they ended, for `finished-within` seconds after its last record (120 as the plugin ships), and its parents stay drawn with it; then it goes, and the turn's receipt holds it.
+- **Finished agents.** A subagent that ends keeps its own row where it stood, ⚫ and its figures as they ended, for `finished-within` seconds after its last record — or, for one parked on its ETA, after the ETA's run-out where that is later — (120 as the plugin ships), and its parents stay drawn with it; then it goes, and the turn's receipt holds it.
 
 The subagents' `live` in `rows` picks when they are drawn: `"running"` while a turn runs, `"always"` between turns too, `"never"` not at all; the plugin ships `"always"`.
 Between turns the running and paused subagents are drawn, and the ones that ended for `finished-within` seconds: the turn's receipt holds the ones that ended ([Between turns](#between-turns)).

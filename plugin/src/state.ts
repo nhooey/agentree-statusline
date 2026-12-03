@@ -4,7 +4,7 @@ import { joinPath } from "./exact.ts";
 import { sha256Hex } from "./sha256.ts";
 import { STATE_KINDS } from "./state_spec.ts";
 
-export type StateKind = keyof typeof STATE_KINDS;
+type StateKind = keyof typeof STATE_KINDS;
 
 /** The kind's prefix, the sha256 of its format and the key's parts joined
  * by NULs, and its suffix.  Throws for the wrong number of parts. */

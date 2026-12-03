@@ -403,7 +403,7 @@ let cutsDropped = false
 /** CUTS_DIR removed from the state directory.  `$.fs` removes nothing, so
  * `rm` does, handed only the names a cut was saved under, and `rmdir`
  * then each directory, which leaves one that holds anything else. */
-export async function dropCuts($: $, stateDir: string): Promise<void> {
+async function dropCuts($: $, stateDir: string): Promise<void> {
   await dropOldDir($, joinPath(stateDir, CUTS_DIR), CUT_DIR_NAME,
     CUT_FILE_NAME)
 }
@@ -772,7 +772,7 @@ export function labelOf(path: string): [string, string] {
 
 /** The offsets the last Stop hook published for this transcript (the
  * status line's, which keeps publishing them), or null. */
-export async function agentOffsets($: $, transcript: string,
+async function agentOffsets($: $, transcript: string,
   stateDir: string): Promise<Map<string, number> | null> {
   const text = await readText($, _agentStatePath(transcript, stateDir))
   if (text === null) return null

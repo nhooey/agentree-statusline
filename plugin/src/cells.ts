@@ -39,7 +39,7 @@ import type { Span } from "./spans.ts";
 import {
   asciiDigits, charSlice, firstMax, fixed, intText, stripEnd, toFloat,
 } from "./exact.ts";
-import { etaFinish, threadMode } from "./claude_records.ts";
+import { etaFinish, squash, threadMode } from "./claude_records.ts";
 import type { AgentEta, EtaReport, Git, Transcript } from "./claude_records.ts";
 import { hidden } from "./grid.ts";
 import type { Piece } from "./grid.ts";
@@ -55,14 +55,14 @@ export const A_SPLIT_W = 3 * (2 + GAUGE_W) + 2;
 // integer columns, the point, limitPct's widest fraction (two at
 // digits=3, three at 4) and ٪, after the two-column mark.  Below 100 the
 // integer part is never wider than two, 💯 standing in from 99.5.
-export const LIMIT_IP = 2;
+const LIMIT_IP = 2;
 export const A_LIMIT_W = 2 + LIMIT_IP + 1 + 2 + 1;
 export const A_LIMIT_WEEK_W = A_LIMIT_W + 1;
 // ⛳ and five for the figure: durFmt's widest is four, and an overrun
 // spends one more on its "+".
 export const A_ETA_FIG_W = 5;
 // 🧠's share of the window at its widest, "100٪".
-export const A_CTX_PCT_W = 4;
+const A_CTX_PCT_W = 4;
 
 // aEtaW, aDiffW and aCtxW are grid.ts's width rules A_ETA_W, A_DIFF_W and
 // A_CTX_W; the rows take them through cellWidth.
@@ -371,7 +371,7 @@ export function etaShown(own: EtaReport | null, inherited: EtaReport | null,
 
 // An agent whose file has been silent this long no longer holds the main
 // thread's ⛳ open.
-export const ETA_LIVE_S = 1800.0;
+const ETA_LIVE_S = 1800.0;
 
 /** The finishes of `agentEtas`, (finish, last epoch) pairs, that hold the
  * main thread's ⛳ open at `now`: those written within ETA_LIVE_S, and an
@@ -431,7 +431,7 @@ function eta(st: Settings, shown: EtaShown): Span[] {
 /** `parts` shared out as whole dots that always sum to `dots`: largest
  * remainder, ties to the earlier part, and a part of 1% or more that
  * rounds to nothing raised to one dot taken from the largest. */
-export function gaugeDots(parts: readonly number[],
+function gaugeDots(parts: readonly number[],
   dots = 4 * GAUGE_W): number[] {
   const total = parts.reduce((a, b) => a + b, 0);
   if (total <= 0) return parts.map(() => 0);
@@ -565,7 +565,7 @@ export function cacheRate(read: number, whole: number): number {
 // ════════════════════════════════════════════════════════════════════════════
 
 /** Each agent type's mark at the head of its row's label. */
-export const KIND_MARK: ReadonlyMap<string, string> = new Map([
+const KIND_MARK: ReadonlyMap<string, string> = new Map([
   ["general-purpose", E_KIND_GENERAL], ["claude", E_KIND_CLAUDE],
   ["Explore", E_KIND_EXPLORE], ["Plan", E_KIND_PLAN],
   ["claude-code-guide", E_KIND_GUIDE], ["statusline-setup", E_KIND_SETUP],
@@ -602,6 +602,14 @@ export function renderBackground(mark: string, n: number): Span[] {
 export function piece(path: string, text: string, colour: string | null = null,
   drop = 0, dim = false): Piece {
   return { path, spans: [span(text, colour, dim)], drop };
+}
+
+/** A thread's text after its name: two blanks then the text, dimmed,
+ * under `path`, `chat.progress` by default; none for no text. */
+export function progressPiece(text: string, path = "chat.progress"): Piece[] {
+  const t = squash(text).trim();
+  return t ? [{ path,
+    spans: [span("  "), span(t, null, true)], drop: 0 }] : [];
 }
 
 /** The clock's date, strftime("%Y-%m-%d") of localtime(now). */
@@ -641,7 +649,7 @@ export const SIDE_MARKS = [["fable", E_FABLE, "F_LIM_FABLE"],
 
 /** Every window the 💳 row draws, in the order a group of them keeps: 🔋
  * the plan's 5-hour window and 🪫 its weekly one, then SIDE_MARKS. */
-export const PLAN_MARKS = [["five_hour", E_SESS, "F_LIM_SESS"],
+const PLAN_MARKS = [["five_hour", E_SESS, "F_LIM_SESS"],
   ["week", E_WEEK, "F_LIM_WEEK"], ...SIDE_MARKS] as const;
 export type PlanKey = typeof PLAN_MARKS[number][0];
 
@@ -673,7 +681,7 @@ function windowSpans(st: Settings, mark: string, colour: string,
  * windows are under the paths `plan.<key>`, the resets under `plan.reset`.
  * A group's blanks end its last window, which trimLast takes off the
  * row's last. */
-export function planPieces(st: Settings, windows: readonly PlanWindow[],
+function planPieces(st: Settings, windows: readonly PlanWindow[],
   stale: string | null = null): Piece[] {
   type Drawn = { w: PlanWindow; mark: string; colour: string };
   const groups = new Map<number | null, Drawn[]>();
@@ -702,7 +710,7 @@ export function planPieces(st: Settings, windows: readonly PlanWindow[],
 
 /** `pieces` with the blanks after the last one taken off: they would only
  * take room a cut label needs. */
-export function trimLast(pieces: readonly Piece[]): Piece[] {
+function trimLast(pieces: readonly Piece[]): Piece[] {
   const out = [...pieces];
   const last = out.at(-1);
   if (last) {
@@ -796,7 +804,7 @@ export const SESSION_COLOUR_NONE = "F_CRM";
 /** The key of Claude Code's theme it draws each of its session colours
  * (its /color names) in, its own map from an agent colour to a theme
  * key, so the colour follows the person's theme as Claude Code's does. */
-export const SESSION_THEME_KEYS: { readonly [name: string]: string } = {
+const SESSION_THEME_KEYS: { readonly [name: string]: string } = {
   red: "red_FOR_SUBAGENTS_ONLY", blue: "blue_FOR_SUBAGENTS_ONLY",
   green: "green_FOR_SUBAGENTS_ONLY", yellow: "yellow_FOR_SUBAGENTS_ONLY",
   purple: "purple_FOR_SUBAGENTS_ONLY", orange: "orange_FOR_SUBAGENTS_ONLY",
@@ -806,7 +814,7 @@ export const SESSION_THEME_KEYS: { readonly [name: string]: string } = {
 /** The theme key for a session with no colour, or one SESSION_THEME_KEYS
  * does not name: the prompt box's border's, as Claude Code falls back to
  * it. */
-export const SESSION_THEME_NONE = "promptBorder";
+const SESSION_THEME_NONE = "promptBorder";
 
 /** The theme key of the session colour `colour`, its latest /color, ""
  * for none. */
@@ -897,7 +905,7 @@ export function turnLine(st: Settings, arrow: string, promptId: string,
 }
 
 /** turnHead's tag, "🔺🔖 8f37748e #12", "" with neither part. */
-export function turnTag(arrow: string, promptId: string,
+function turnTag(arrow: string, promptId: string,
   turnIndex: number | null): string {
   const parts = [...(promptId ? [charSlice(promptId, null, TURN_ID_HEX)] : []),
     ...(turnIndex !== null ? ["#" + intText(turnIndex)] : [])];
@@ -905,7 +913,7 @@ export function turnTag(arrow: string, promptId: string,
 }
 
 /** turnHead's when, "📅 2026-10-19  🕐 13:06:02", "" without a time. */
-export function turnWhen(date: string | null, time: string | null): string {
+function turnWhen(date: string | null, time: string | null): string {
   return date !== null && time !== null
     ? E_DATE + " " + date + "  " + E_TIME + " " + time : "";
 }

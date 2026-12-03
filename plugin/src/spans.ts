@@ -73,7 +73,7 @@ export function span(text: string, colour: string | null = null,
 
 /** Span.styled(): whether it writes an escape.  "" names no colour, as it
  * is false. */
-export function styled(s: Span): boolean {
+function styled(s: Span): boolean {
   return Boolean(s.colour || s.bg || s.dim || s.bold);
 }
 
@@ -205,11 +205,6 @@ function runsOn(s: Span, nxt: Span | null): boolean {
 
 const SPEC = spec as unknown as { [name: string]: unknown };
 
-/** The variables colourLevel reads.  A test pins the level by setting
- * these and no others. */
-export const COLOUR_VARS = ["FORCE_COLOR", "NO_COLOR", "TERM", "COLORTERM",
-  "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TMUX",
-  "CLAUDE_CODE_TMUX_TRUECOLOR"] as const;
 // The TERMs Claude Code lifts to true colour on a terminal.
 const TRUE_TERMS = ["alacritty", "contour", "foot", "ghostty", "rio",
   "wezterm", "xterm-ghostty", "xterm-kitty"];

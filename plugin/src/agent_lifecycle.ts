@@ -27,14 +27,16 @@ import {
 } from "./spec.ts";
 import { pyGet, pyTruthy } from "./py.ts";
 import { charSlice, firstMin, valueText } from "./exact.ts";
-import { WAITING_TOOLS } from "./claude_records.ts";
+import {
+  WAITING_TOOLS, etaFinish, parseEtaReport,
+} from "./claude_records.ts";
 import type { ThreadMode } from "./claude_records.ts";
 
 /** The statuses the renderer knows: `$.agent.list()`'s AgentStatus, an
  * idle teammate read as completed (taskStatus). */
-export const TASK_STATUSES = ["pending", "running", "waiting", "completed",
+const TASK_STATUSES = ["pending", "running", "waiting", "completed",
   "failed", "killed"] as const;
-export type KnownStatus = (typeof TASK_STATUSES)[number];
+type KnownStatus = (typeof TASK_STATUSES)[number];
 
 /** A task's status: one the renderer knows, or any other value as its
  * text, "" for a missing or false one. */
@@ -63,14 +65,17 @@ export function stopped(s: TaskStatus): boolean {
 
 /** What the row and the tree read of an agent at a moment: the phase and
  * mode marks (the header's table), whether its clock runs on to now
- * (live), whether it has ended, and its last record, `last_seen` else
- * `last_epoch`: the end of one that has ended, the start of a pause. */
+ * (live), whether it has ended, its last record (`end`, `last_seen` else
+ * `last_epoch`: the end of one that has ended, the start of a pause), and
+ * `heldUntil`: the ETA run-out of a completed agent whose report gave time
+ * left (null for every other status or report). */
 export type Lifecycle = {
   readonly phase: string;
   readonly mode: string;
   readonly live: boolean;
   readonly ended: boolean;
   readonly end: number | null;
+  readonly heldUntil: number | null;
 };
 
 /** The lifecycle of an agent of status `s` with `usage` at `now`, with an
@@ -80,7 +85,8 @@ export function lifecycle(s: TaskStatus, usage: unknown, waitingOn: boolean,
   const end = (pyGet(usage, "last_seen") ?? pyGet(usage, "last_epoch")) as
     number | null;
   const at = (phase: string, mode: string, live: boolean,
-    ended: boolean): Lifecycle => ({ phase, mode, live, ended, end });
+    ended: boolean, heldUntil: number | null = null): Lifecycle =>
+    ({ phase, mode, live, ended, end, heldUntil });
   // Claude Code calls an agent whose last request failed for good
   // completed; the mark says why it stopped.
   const apiError = pyTruthy(pyGet(usage, "api_error", false));
@@ -93,11 +99,13 @@ export function lifecycle(s: TaskStatus, usage: unknown, waitingOn: boolean,
       return at(E_PHASE_PAUSE, parkMode(usage, waitingOn, E_MODE_HELD), true,
         false);
     case "completed": {
-      const parked = etaLeft(pyGet(usage, "eta"), now) || waitingOn ||
+      const heldUntil = etaRunOut(pyGet(usage, "eta"));
+      const parked = (heldUntil !== null && heldUntil > now) || waitingOn ||
         pyTruthy(pyGet(usage, "background", []));
       const mode = apiError ? E_MODE_API_ERROR
         : parked ? parkMode(usage, waitingOn, E_MODE_ETA) : E_MODE_DONE;
-      return at(parked ? E_PHASE_PAUSE : E_PHASE_END, mode, parked, !parked);
+      return at(parked ? E_PHASE_PAUSE : E_PHASE_END, mode, parked, !parked,
+        heldUntil);
     }
     case "failed":
       return at(E_PHASE_END, apiError ? E_MODE_API_ERROR : E_MODE_FAILED,
@@ -165,13 +173,15 @@ function parkMode(usage: unknown, waitingOn: boolean,
     : kinds.includes("monitor") ? E_MODE_MONITOR : otherwise;
 }
 
-/** Whether `eta`, a report as (epoch, seconds left), has time left at
- * `now`: some was left at the report, and its epoch plus that is later
- * than `now`.  A report of 0s is the skill's sign-off, and liveEta reads a
- * SubagentHandback call as one: an agent that has handed back, and has not
- * been resumed since, has finished. */
-function etaLeft(eta: unknown, now: number): boolean {
-  if (!Array.isArray(eta) || eta.length < 2) return false;
-  const at = Number(eta[0]), left = Number(eta[1]);
-  return left > 0 && at + left > now;
+/** When `eta`, a report as (epoch, seconds left), runs out: `at + left`
+ * where `left > 0` (Infinity included), else null (no report, a 0s
+ * sign-off, a malformed value, or a sum that is NaN).  A report of 0s is
+ * the skill's sign-off, and liveEta reads a SubagentHandback call as one:
+ * an agent that has handed back, and has not been resumed since, has
+ * finished. */
+export function etaRunOut(eta: unknown): number | null {
+  const r = parseEtaReport(eta);
+  if (r === null || !(r.left > 0)) return null;
+  const finish = etaFinish(r);
+  return Number.isNaN(finish) ? null : finish;
 }

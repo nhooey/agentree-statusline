@@ -50,15 +50,6 @@ function configFs($: $): ConfigFs {
   }
 }
 
-/** The configuration files of the session's project and the user, read,
- * checked and merged over the defaults (config-merge.md, "Reading them in
- * the plugin").  The walk starts at the session's root, and a usage source a
- * file names is checked as Claude's panel checks it. */
-export async function configVia($: $): Promise<Found> {
-  const [start, env] = await configWhere($)
-  return loadConfig(start, env, configFs($), await defaultsVia($))
-}
-
 /** The defaults file in the plugin's folder, where the plugin carries it. */
 function defaultsPath($: $): string {
   return $.plugin.root + '/' + DEFAULTS_REL
@@ -77,7 +68,7 @@ let defaultsMovedAt: number | null = null
  * the file among them, waits for the next `/reload-plugins`, and is
  * logged once per modification time.  Until it first reads whole, it is
  * read again each time, so a file fixed applies without a reload. */
-export async function defaultsVia($: $): Promise<Defaults> {
+async function defaultsVia($: $): Promise<Defaults> {
   const fs = configFs($)
   const path = defaultsPath($)
   const mtimeMs = (await fs.stat(path))?.mtimeMs ?? null
@@ -110,7 +101,7 @@ const PLUGIN_SETTINGS: Layer = { name: PLUGIN_LAYER, path: 'plugin/hooks/config.
 
 /** The files `found` gave over the plugin's settings and `defaults`; with no
  * files, the plugin's settings over the defaults. */
-export function mergedOf(found: Found | null, defaults: Defaults): Merged {
+function mergedOf(found: Found | null, defaults: Defaults): Merged {
   return mergeConfig([...found?.layers ?? [], PLUGIN_SETTINGS],
     found?.options.warnings ?? [], defaults)
 }

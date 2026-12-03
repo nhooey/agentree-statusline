@@ -51,26 +51,26 @@ import { log } from './log.ts'
 
 type $ = EngineInterface
 
-export const PLAN_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
-export const PLAN_USAGE_HEADERS = { 'anthropic-beta': 'oauth-2025-04-20' }
+const PLAN_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
+const PLAN_USAGE_HEADERS = { 'anthropic-beta': 'oauth-2025-04-20' }
 /** Seconds between asks. */
 export const PLAN_USAGE_EVERY = 60
 /** Seconds the first failed ask in a row waits before the next; each
  * failure after it doubles the wait, up to PLAN_USAGE_BACKOFF_MAX. */
-export const PLAN_USAGE_BACKOFF = 120
+const PLAN_USAGE_BACKOFF = 120
 /** The longest wait after a failure, and the longest `Retry-After` taken,
  * in seconds. */
-export const PLAN_USAGE_BACKOFF_MAX = 3600
-export const PLAN_USAGE_RETRY_MAX = PLAN_USAGE_BACKOFF_MAX
+const PLAN_USAGE_BACKOFF_MAX = 3600
+const PLAN_USAGE_RETRY_MAX = PLAN_USAGE_BACKOFF_MAX
 /** Seconds an ask is waited for before it counts as failed: under
  * PLAN_USAGE_LOCK_STALE, so the failure's wait is in the file before
  * another session can take the lock over. */
-export const PLAN_USAGE_TIMEOUT = 20
+const PLAN_USAGE_TIMEOUT = 20
 /** Seconds after which a lock directory is taken as abandoned. */
-export const PLAN_USAGE_LOCK_STALE = 30
+const PLAN_USAGE_LOCK_STALE = 30
 /** Seconds a reading stands in for Claude Code's own: past two failures'
  * waits and the ask after them, the native reading is the fresher. */
-export const PLAN_USAGE_FRESH = 7 * 60
+const PLAN_USAGE_FRESH = 7 * 60
 /** The fewest seconds between two asks that Claude Code's own week,
  * disagreeing with the one kept, makes ahead of the minute. */
 export const PLAN_USAGE_RECHECK_GAP = 30
@@ -78,25 +78,25 @@ export const PLAN_USAGE_RECHECK_GAP = 30
 /** What the plan-usage file keeps per account: the reading, when it was
  * asked for, and, after a failure, how many failed in a row and when the
  * next ask may be. */
-export type Kept = { reading?: Reading; fetched_at?: number;
+type Kept = { reading?: Reading; fetched_at?: number;
   retry_at?: number; failures?: number }
 
 /** What planUsageVia gives a document: the reading, while fresh, which
  * stands over Claude Code's own; else, past PLAN_USAGE_FRESH, the windows
  * of the last one that Claude Code's own never has (sideWindows), to draw
  * beside it; each null for none. */
-export type PlanUsage = { reading: Reading | null; side: Reading | null }
+type PlanUsage = { reading: Reading | null; side: Reading | null }
 
 /** The windows Claude Code's own reading gives: the plan's five hours and
  * its week. */
-export const NATIVE_WINDOWS: readonly string[] = ['five_hour', 'seven_day']
+const NATIVE_WINDOWS: readonly string[] = ['five_hour', 'seven_day']
 
 /** The windows of the reading `reading`, asked for at `at`, that Claude
  * Code's own never has (NATIVE_WINDOWS), each that resets after `now`,
  * stamped with `as_of`, `at`, so the 💳 row can tell their age from the
  * rest; null where none is left.  A window with no reset is not kept: its
  * end is not known. */
-export function sideWindows(reading: Reading | undefined, at: number,
+function sideWindows(reading: Reading | undefined, at: number,
   now: number): Reading | null {
   const buckets = isDict(reading) ? pyGet(reading, 'buckets') : null
   const kept = (Array.isArray(buckets) ? buckets : []).flatMap((b) => {
@@ -113,7 +113,7 @@ export function sideWindows(reading: Reading | undefined, at: number,
 
 /** The plan's week as two readings are compared by: its used percent and
  * its reset, in seconds since the epoch, null where not known. */
-export type Week = { pct: number; reset: number | null }
+type Week = { pct: number; reset: number | null }
 
 /** A finite number `v`, else null. */
 function finite(v: unknown): number | null {
@@ -217,7 +217,7 @@ const plan = {
  * carries Fable is the log's to show, read or not.  `limits` names the
  * per-model weeks read from the answer's `limits` list, by their keys, in
  * the list's order. */
-export function windowKeys(raw: unknown):
+function windowKeys(raw: unknown):
   { read: string[]; empty: string[]; limits: string[] } {
   if (!isDict(raw)) return { read: [], empty: [], limits: [] }
   const keys = Object.keys(raw).sort()
@@ -232,7 +232,7 @@ export function windowKeys(raw: unknown):
 }
 
 /** The log line for windowKeys' answer `w`. */
-export function windowLine(
+function windowLine(
   w: { read: string[]; empty: string[]; limits: string[] }): string {
   const keys = (ks: string[]) => ks.map(quote).join(' ')
   return 'plan usage: ' + (keys(w.read) || 'none') +

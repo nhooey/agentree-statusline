@@ -38,7 +38,7 @@ import {
 /** Runs `git --no-optional-locks <args>` in the session's directory and
  * answers its stdout less the trailing newlines, or null when it fails:
  * the edge supplies it. */
-export type GitRun = (args: readonly string[]) => Promise<string | null>;
+type GitRun = (args: readonly string[]) => Promise<string | null>;
 
 /** Resolve --git-common-dir to the MAIN repo root, and say if we are in a
  * linked worktree.  --show-toplevel is the current worktree's root, and
@@ -125,7 +125,7 @@ export function _pctStr(v: number | null): string {
 /** What _withShares adds to the status document: the turn the receipt
  * would bill, the turn opened last, and the accounting of each, of the
  * session and of the main thread alone. */
-export type SharesExtra = {
+type SharesExtra = {
   readonly turn: Dict | null;
   readonly open_turn: Dict | null;
   readonly accounting: {
@@ -152,7 +152,7 @@ const NONE: SharesExtra = { turn: null, open_turn: null,
  * WHICH TURN the 🎤 figure is about is the last that made calls and is
  * neither a compaction nor an agent's, the receipt's pick, so the two
  * describe the same turn. */
-export function _withShares(lim: Limits, turns: readonly Turn[] | null,
+function _withShares(lim: Limits, turns: readonly Turn[] | null,
   main: Transcript, snap: Snapshot, calib: Calib | null):
   [Limits, CacheShares, SharesExtra] {
   if (turns === null) return [lim, NO_CACHE_SHARES, NONE];
@@ -239,7 +239,7 @@ export function sessionRate(samples: readonly RateSample[],
 
 /** The plan reading the accounting divided by: the snapshot, with its
  * window ends as epochs.  All null when there was none. */
-export function _figPlan(snap: Snapshot): Dict {
+function _figPlan(snap: Snapshot): Dict {
   const at = (k: string): number | null => {
     const v = snap[k];
     return typeof v === "string" ? stampEpoch(v) : null;
@@ -253,7 +253,7 @@ export function _figPlan(snap: Snapshot): Dict {
 /** What the usage source gave: its version-1 reading and the plan figures
  * taken from it.  The account summary row is not drawn (see
  * claude_sources.ts), so `account_text` is always null here. */
-export function _figUsage(prepared: PreparedClaudeReading, snap: Snapshot):
+function _figUsage(prepared: PreparedClaudeReading, snap: Snapshot):
   Dict {
   const reading = prepared.reading;
   return { reading: reading && Object.keys(reading).length ? reading : null,
@@ -268,7 +268,7 @@ export function baseLimits(prepared: PreparedClaudeReading): Limits {
 }
 
 /** Everything the status document is made from, as the edge read it. */
-export type StatusInputs = {
+type StatusInputs = {
   readonly payload: Payload;          // current_dir and project_dir filled
   readonly transcript: Transcript;    // EMPTY_TRANSCRIPT with none
   readonly turns: readonly Turn[] | null;

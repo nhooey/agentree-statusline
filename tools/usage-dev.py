@@ -49,6 +49,8 @@ COMMANDS = {
     "typecheck": ("test", "type-check the plugin",
                   [step(["npm", "run", "-s", "typecheck"], cwd="plugin",
                         rest=False)]),
+    "exports": ("test", "check that every plugin export is imported somewhere",
+                [step(["node", "plugin/tools/check-exports.ts"], rest=False)]),
     "plugin-node-test": ("test", "run the plugin's node --test suites "
                          "(test/*.test.ts)",
                          [step(["node", "--test", "test/*.test.ts"],

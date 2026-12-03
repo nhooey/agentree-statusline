@@ -162,7 +162,7 @@ export function agentFoldFile(dir: string, path: string): AgentFold | null {
  * parsed every agent file the session ever ran: a session with 611 of
  * them, 768 MB, took six seconds a render.  With no `stateDir`, every file
  * is read whole and nothing is saved. */
-export function _agentFileReadings(transcript: string,
+function _agentFileReadings(transcript: string,
   stateDir: string | null = null): [string, AgentReading][] {
   const out: [string, AgentReading][] = [];
   const dir = stateDir === null ? "" : foldDir(stateDir, transcript);

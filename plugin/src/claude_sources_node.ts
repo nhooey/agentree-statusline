@@ -34,7 +34,7 @@ const configAccounts = new Map<string, [string, string]>();
 
 // configAccountId: Claude Code's signed-in account, hashed, from
 // its global config, kept against the file's mtime and size.
-export function configAccountId(env: Env): string {
+function configAccountId(env: Env): string {
   const dir = env.CLAUDE_CONFIG_DIR;
   const path = dir ? expandUser(dir) + "/.claude.json"
     : expandUser("~/.claude.json");
@@ -61,7 +61,7 @@ export function configAccountId(env: Env): string {
 // app's preferences live in cfprefsd and reach the file when cfprefsd
 // feels like it.  AGENTREE_STATUSLINE_CLAUDE_TRACKER_PLIST names an
 // exported store to read instead.
-export class ClaudeUsageTrackerSource {
+class ClaudeUsageTrackerSource {
   static readonly DOMAIN = "HamedElfayome.Claude-Usage";
   static readonly PLIST =
     "~/Library/Preferences/HamedElfayome.Claude-Usage.plist";

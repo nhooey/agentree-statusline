@@ -15,7 +15,7 @@ type $ = EngineInterface
 // The engine counts at the last refresh, so each refresh's line says what
 // was asked since: its own reads, and what the work it started behind the
 // last one asked, such as a calibration scan.
-export type IoUsed = IoCounts & { parts: Record<string, IoCounts> }
+type IoUsed = IoCounts & { parts: Record<string, IoCounts> }
 
 const copyIo = (): IoUsed => ({ ...io, parts: Object.fromEntries(
   Object.entries(io.parts).map(([k, v]) => [k, { ...v }])) })
@@ -73,7 +73,7 @@ function noteDrawn(component: string, ms: number) {
 
 /** One drawing being timed: where it began, and the time its hook spent
  * in the engine's drawing beneath it (`next`), which is left out. */
-export type Draw = { component: string; at: number; inner: number }
+type Draw = { component: string; at: number; inner: number }
 
 export function drawStart(component: string): Draw {
   return { component, at: nowMs(), inner: 0 }

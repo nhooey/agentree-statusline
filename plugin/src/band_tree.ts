@@ -43,7 +43,7 @@
 // document's prepared tasks (subagent_tasks.ts).
 import {
   E_BG_DIR, E_FOLD_OPEN, E_FOLD_SHUT, E_MODE_MONITOR, E_MODE_SHELL,
-  E_PHASE_DONE, E_PHASE_END, E_PHASE_FAILED, E_PHASE_RUN,
+  E_PHASE_END, E_PHASE_FAILED, E_PHASE_RUN,
   E_THREAD, E_TREE_BAR, E_TREE_DASH, E_TREE_LAST,
   E_TREE_MID, E_TURN, E_SESSION, E_IDLE,
 } from "./spec.ts";
@@ -59,15 +59,13 @@ import type { BgTask } from "./claude_records.ts";
 import { folderChip, shortCommand } from "./shell_words.ts";
 import type { Limits } from "./claude_sources.ts";
 import {
-  A_STATE_W, agentCells, agentLabel, inheritedEtas, runningParents,
+  A_STATE_W, agentRow, inheritedEtas, lifecycleOf, runningParents,
 } from "./agent_row.ts";
-import { lifecycle, parseStatus } from "./agent_lifecycle.ts";
-import type { Lifecycle } from "./agent_lifecycle.ts";
+import type { AgentSpending } from "./agent_row.ts";
 import {
-  CELLS, renderBackground, renderInbox, sessionNamePieces, workspacePieces,
+  progressPiece, renderBackground, renderInbox, sessionNamePieces,
+  workspacePieces,
 } from "./cells.ts";
-import { PAYER_GLYPHS, partsSince } from "./spending.ts";
-import type { Payer } from "./spending.ts";
 import type { Workspace } from "./cells.ts";
 import { preparedOf } from "./subagent_tasks.ts";
 import type { TreeTask } from "./subagent_tasks.ts";
@@ -108,8 +106,7 @@ export type TreeAgents = {
   /** The pool paying other than the plan, and since when (spending.ts):
    * each agent's row bills its own parts from `since` on in the column
    * after 💰.  None while the plan pays, and on the receipt. */
-  readonly spending?: { readonly kind: Payer; readonly since: number | null }
-    | null;
+  readonly spending?: AgentSpending | null;
 };
 
 /** What the tree is drawn from.  The rows `session`, `main` and `turn` are
@@ -149,8 +146,8 @@ export type TreeInput = {
 export type Folds = { readonly [key: string]: boolean };
 
 /** The fold keys of 🎮 and 🧵 main, which no agent id can be. */
-export const ROOT_FOLD = "session";
-export const MAIN_FOLD = "main";
+const ROOT_FOLD = "session";
+const MAIN_FOLD = "main";
 
 /** Whether the row kept under `key` is folded: as `folds` keeps it, else
  * `shut`, its default. */
@@ -183,7 +180,7 @@ export const FOLDS_PREFIX = "folds:";
 /** How long a conversation's folds are kept after they last changed, by a
  * press or a prune: 31 days, as the store's other per-session entries
  * are, so the store, one JSON file for every session, stays small. */
-export const FOLDS_KEEP_S = 31 * 86400;
+const FOLDS_KEEP_S = 31 * 86400;
 
 /** `value`'s folds where every one is a boolean, else null. */
 function boolFolds(value: unknown): Folds | null {
@@ -202,7 +199,7 @@ export function keptFolds(value: unknown, session: string): Folds | null {
 }
 
 /** The folds `$.state` holds, and the session they are of. */
-export type HeldFolds = { readonly session: string; readonly folds: Folds };
+type HeldFolds = { readonly session: string; readonly folds: Folds };
 
 /** `$.state`'s folds read back: `{session, folds}` as this version keeps
  * them; a plain Folds, as an earlier version kept them, of no session
@@ -242,14 +239,6 @@ function pressingAll(pieces: readonly Piece[], press: Press): Piece[] {
     spans: p.spans.map((s) => pressed(s, press)) }));
 }
 
-/** A thread's text after its name: two blanks then the text, dimmed,
- * under `path`, `chat.progress` by default; none for no text. */
-function progressPiece(text: string, path = "chat.progress"): Piece[] {
-  const t = squash(text).trim();
-  return t ? [{ path,
-    spans: [span("  "), span(t, null, true)], drop: 0 }] : [];
-}
-
 /** 💻 and 📡, how many of `bg` are shells and how many Monitors, as a
  * folded thread's label counts them, under `state.shells` and
  * `state.monitors`, each only where it has one. */
@@ -279,7 +268,7 @@ function bgAge(b: BgTask, now: number): number | null {
 
 /** The longest output path a task's toast draws whole; a longer one keeps
  * its first two folders and its file name (bgPath). */
-export const BG_PATH_MAX = 80;
+const BG_PATH_MAX = 80;
 
 /** What a task's toast puts before its output file: drawn only in the
  * toast, never on a row, so it is no mark of the spec's. */
@@ -388,7 +377,7 @@ function bgNode(st: Settings, b: BgTask, now: number, home: string,
 
 /** Whether a row that finished at `end` is still drawn at `now`, `linger`
  * seconds after it finished: never where `end` is not known. */
-export function lingers(end: number | null | undefined, now: number,
+function lingers(end: number | null | undefined, now: number,
   linger: number): boolean {
   return linger > 0 && typeof end === "number" && now - end < linger;
 }
@@ -579,14 +568,6 @@ function linked(pieces: readonly Piece[], repo: string | null,
   });
 }
 
-/** The lifecycle of `t` at `now`, with an agent under it at work where
- * `busy` has it. */
-function lifecycleOf(t: TreeTask, busy: ReadonlySet<string>,
-  now: number): Lifecycle {
-  return lifecycle(parseStatus(t.task.status), t.usage,
-    busy.has(String(t.task.id)), now);
-}
-
 /** The subagents as forestOf places them. */
 type Forest = {
   readonly byId: ReadonlyMap<string, TreeTask>;
@@ -625,7 +606,9 @@ function forestOf(a: TreeAgents): Forest {
     if (!liveMemo.has(id)) {
       liveMemo.set(id, false);
       const lc = lifecycleOf(byId.get(id)!, busy, a.now);
-      liveMemo.set(id, !lc.ended || lingers(lc.end, a.now, linger) ||
+      const since = lc.end === null ? lc.heldUntil
+        : lc.heldUntil === null ? lc.end : Math.max(lc.end, lc.heldUntil);
+      liveMemo.set(id, !lc.ended || lingers(since, a.now, linger) ||
         (kidsOf.get(id) ?? []).some((k) => live(k)));
     }
     return liveMemo.get(id)!;
@@ -679,27 +662,22 @@ function agentNodes(st: Settings, a: TreeAgents, folds: Folds): Node[] {
   const shut = (id: string): boolean =>
     (shownKids(id).length > 0 || bgDrawn(id).length > 0) &&
     foldShut(folds, id, false);
-  const agentRow = (id: string): Row => {
-    const t = byId.get(id)!;
-    const waitingOn = busy.has(id);
-    const eta = etas.get(id) ?? null;
+  const liveRow = (id: string): Row => {
     // 👶🏻 on a folded row: every agent hidden under it.  💻 📡 count its
     // own shells and Monitors wherever their rows are not drawn under it.
     const folded = shut(id);
-    const drawn = !folded && bgOf(id).length > 0;
-    const label = agentLabel(st, t.task, t.usage, t.meta, waitingOn,
-      folded ? under(id).length : 0, 0, null, true, a.now)
-      .filter((p) => !drawn ||
-        (p.path !== "state.shells" && p.path !== "state.monitors"));
-    return { scope: "agent", agentId: id,
-      label: pressingAll([...label, ...progressPiece(t.progress)],
-      { kind: "view", agent: id }),
-      cells: spendOn(st, a, [t], agentCells(st, t.task, t.usage, t.meta,
-        t.shares, a.limits, a.now, eta, waitingOn)) };
+    const row = agentRow(st, byId.get(id)!, {
+      limits: a.limits, now: a.now, eta: etas.get(id) ?? null,
+      waitingOn: busy.has(id), spending: a.spending,
+      kids: folded ? under(id).length : 0,
+      hideBg: !folded && bgOf(id).length > 0, agentId: id,
+    });
+    return { ...row,
+      label: pressingAll(row.label, { kind: "view", agent: id }) };
   };
   const agentNode = (id: string): Node => {
     const folded = shut(id);
-    return { row: agentRow(id), folded, fold: { key: id, shut: false },
+    return { row: liveRow(id), folded, fold: { key: id, shut: false },
       kids: folded ? [] : [...place(id), ...bgNodes(id)] };
   };
   const place = (parent: string): Node[] =>
@@ -775,40 +753,14 @@ function stampedNodes(st: Settings, a: TreeAgents): Node[] {
   for (const ids of kidsOf.values()) {
     ids.sort((x, y) => start(x) - start(y) || (x < y ? -1 : x > y ? 1 : 0));
   }
-  const row = (id: string): Row => {
-    const t = byId.get(id)!;
-    const waitingOn = busy.has(id);
-    const eta = etas.get(id) ?? null;
-    const label = agentLabel(st, t.task, t.usage, t.meta, waitingOn, 0, 0,
-      null, true, a.now).map((p) => p.path === "name.kind"
-      ? { ...p, spans: p.spans.map((s) => ({ ...s,
-        text: s.text.replace(E_PHASE_END, E_PHASE_DONE) })) } : p);
-    return { scope: "agent",
-      label: [...label, ...progressPiece(t.progress)],
-      cells: spendOn(st, a, [t], agentCells(st, t.task, t.usage, t.meta,
-        t.shares, a.limits, a.now, eta, waitingOn)) };
-  };
+  const row = (id: string): Row => agentRow(st, byId.get(id)!, {
+    limits: a.limits, now: a.now, eta: etas.get(id) ?? null,
+    waitingOn: busy.has(id), spending: a.spending, stamped: true,
+  });
   // Agents whose parents run in a cycle are left out, as no thread
   // started them.
   return (kidsOf.get("") ?? []).map(function node(id: string): Node {
     return { row: row(id), folded: false,
       kids: (kidsOf.get(id) ?? []).map(node) };
   });
-}
-
-/** `cells` with the column after 💰 for the billed `tasks`, summed: their
- * parts from the paying pool's `since` on, under its glyph.  As they are
- * while the plan pays, or where none of them billed. */
-function spendOn<C extends { readonly [key: string]: readonly Span[] }>(
-  st: Settings, a: TreeAgents, tasks: readonly TreeTask[], cells: C):
-  C | (C & { spend: Span[] }) {
-  const pay = a.spending;
-  if (!pay) return cells;
-  // A usage is read by key with a default, as an agent's cells read it:
-  // none, or one without parts, bills nothing.
-  const parts = tasks.flatMap((t) =>
-    (t.usage?.parts ?? []) as [number | null, number][]);
-  if (!parts.length) return cells;
-  return { ...cells, spend: CELLS.spend(st, PAYER_GLYPHS[pay.kind],
-    partsSince(parts, pay.since)) };
 }

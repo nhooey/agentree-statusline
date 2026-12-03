@@ -67,7 +67,7 @@ type $ = EngineInterface
 /** What the session tells the plugin that the status line's payload carries
  * and `$.session` does not, as handlers learn it: the model's effort, from
  * a turn's step. */
-export type Seen = { effort: string }
+type Seen = { effort: string }
 
 export const seen: Seen = { effort: '' }
 let samples: RateSample[] = []
@@ -81,7 +81,7 @@ let seenKinds: string | null = null
 
 /** The status line's payload, made from `$.session` and what the handlers
  * have seen, and read by readPayload as a payload on stdin is. */
-export async function payloadOf($: $, transcript: string): Promise<{
+async function payloadOf($: $, transcript: string): Promise<{
   raw: Dict; payload: Payload }> {
   const cwd = await $.session.cwd()
   const root = await $.session.root()
@@ -186,7 +186,7 @@ export async function lastFinishedMs($: $, path: string):
 }
 
 /** lastFinishedMs over `records`, the transcript's newest last. */
-export function finishedMs(records: readonly Rec[]): number | null {
+function finishedMs(records: readonly Rec[]): number | null {
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i]
     if (r.isSidechain === true) continue
@@ -239,7 +239,7 @@ async function githubVia($: $, cwd: string, git: Git):
 }
 
 /** The zone the runtime draws its clocks in, as the document records it. */
-export function localZone(): string | null {
+function localZone(): string | null {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || null
   } catch {

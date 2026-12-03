@@ -35,7 +35,7 @@ import { quote } from "./yaml.ts";
 export type { Dict };
 export type Reading = Dict;
 
-export const VALID_SOURCES = [
+const VALID_SOURCES = [
   "auto", "native", "none", "off", "claude-usage-tracker",
   "anthropic-admin", "experimental-claude-oauth",
 ] as const;
@@ -63,7 +63,7 @@ export function splitTimestamp(t: number): [number, number] {
 // walks UTF-8 bytes with a NUL after the last, so its corner cases land
 // where that implementation's do.  The result is Unix seconds, a naive
 // time read as UTC, as epoch() reads it; null where the text is refused.
-export function fromIsoformat(text: string): number | null {
+function fromIsoformat(text: string): number | null {
   const head = text.slice(0, 10);
   if (/[^\x00-\x7f]/.test(head)) return null;
   const sepCode = text.codePointAt(10);
@@ -151,7 +151,7 @@ export function fromIsoformat(text: string): number | null {
 // The version-1 reading.
 // ════════════════════════════════════════════════════════════════════════════
 
-export function safeText(value: unknown, maximum = 128): string | null {
+function safeText(value: unknown, maximum = 128): string | null {
   if (typeof value !== "string" || !value) return null;
   // len() counts code points, not UTF-16 units.
   if ([...value].length > maximum) return null;
@@ -162,7 +162,7 @@ export function safeText(value: unknown, maximum = 128): string | null {
   return value;
 }
 
-export const MIN_EPOCH = 0.0, MAX_EPOCH = 4102444800.0;  // 1970 through 2100
+const MIN_EPOCH = 0.0, MAX_EPOCH = 4102444800.0;  // 1970 through 2100
 
 export function epoch(value: unknown): number | null {
   if (typeof value === "number") {
@@ -189,7 +189,7 @@ export function number(value: unknown, upper: number | null = null):
 const TOKEN_NAMES = ["input_tokens", "cached_input_tokens", "output_tokens",
                      "reasoning_output_tokens"];
 
-export function tokens(value: unknown): Dict {
+function tokens(value: unknown): Dict {
   const v = isDict(value) ? value : {};
   const out: { [k: string]: number | null } = {};
   for (const name of TOKEN_NAMES) out[name] = number(pyGet(v, name));
@@ -205,7 +205,7 @@ export function tokens(value: unknown): Dict {
   return kept;
 }
 
-export const CREDIT_KINDS = ["cloud", "promo", "prepaid", "extra", "passes"];
+const CREDIT_KINDS = ["cloud", "promo", "prepaid", "extra", "passes"];
 
 /** The credits[] list: each entry whole or dropped, never guessed.  An
  * entry needs an id, a known kind and what is left; one whose figures
@@ -383,7 +383,7 @@ export function hashedAccountId(kind: string, value: unknown): string {
 // calibration scope.
 const ACCOUNT_ID = /^(?:profile|account):[0-9a-f]{24}$/;
 
-export function accountId(value: unknown): string | null {
+function accountId(value: unknown): string | null {
   const text = isDict(value) ? pyGet(value, "account_id") : null;
   return typeof text === "string" && ACCOUNT_ID.test(text) ? text : null;
 }
@@ -415,7 +415,7 @@ export function cachedReading(value: unknown, source: string, now: number,
 }
 
 // Refresh cadence follows fetch time, never an old provider observation.
-export function refreshDue(rawCache: unknown, now: number,
+function refreshDue(rawCache: unknown, now: number,
                            ttl: number): boolean {
   const cache = isDict(rawCache) ? rawCache : null;
   const retryAt = cache ? number(pyGet(cache, "retry_at")) : null;
@@ -439,7 +439,7 @@ function failureCache(rawCache: unknown, now: number, _ttl: number,
 }
 
 // Attach non-secret scope to every returned normalized reading.
-export function tagIdentity(reading: Reading, agent: string, source: string,
+function tagIdentity(reading: Reading, agent: string, source: string,
                             namespace: string, periodKey: string): Reading {
   if (!isDict(reading) || !pyTruthy(reading)) return reading;
   return { ...reading, agent,
@@ -479,7 +479,7 @@ const CREDENTIALS: { [spec: string]: string } = {
 
 // Avoid cache reuse after an implicit managed-account switch.  The
 // credentials are read from `env`, which the edge passes in.
-export function cacheNamespace(spec: string, account: string, context: unknown,
+function cacheNamespace(spec: string, account: string, context: unknown,
                                env: { [k: string]: string | undefined }):
     string {
   if (account && account !== "default") return String(account);
@@ -511,7 +511,7 @@ export const WEEKLY_WINDOWS = [["opus", "seven_day_opus"],
 export type WeeklyKey = typeof WEEKLY_WINDOWS[number][0];
 
 // Translate Claude Code's rate_limits without inventing fields.
-export function nativeWindows(value: unknown): Dict[] {
+function nativeWindows(value: unknown): Dict[] {
   const raw = isDict(value) ? pyGet(value, "rate_limits", value) : {};
   const windows: Dict[] = [];
   if (!isDict(raw)) return windows;
@@ -645,7 +645,7 @@ export interface Store {
  * per-model weeks under names of its own (seven_day_opus,
  * seven_day_sonnet, seven_day_omelette, …).  The plan's week comes before
  * the others, which are as long. */
-export function oauthWindowNames(raw: Dict): string[] {
+function oauthWindowNames(raw: Dict): string[] {
   const first = ["five_hour", "seven_day", FABLE_WINDOW];
   return [...first, ...Object.keys(raw)
     .filter((k) => k.startsWith("seven_day_") && !first.includes(k) &&
@@ -763,7 +763,7 @@ export const CREDITS_DRAWN_FOR = 3600;
  * before `credits` checks them: each window with a dollar limit, taken by
  * its fields and never its name, as the cloud session credit; and extra
  * usage, while it is on and has a cap, its figures in dollars. */
-export function oauthCredits(raw: unknown): Dict[] {
+function oauthCredits(raw: unknown): Dict[] {
   if (!isDict(raw)) return [];
   const out: Dict[] = [];
   for (const [key, item] of Object.entries(raw)) {

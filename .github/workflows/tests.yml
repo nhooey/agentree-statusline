@@ -19,9 +19,8 @@ permissions:
 
 jobs:
   plugin:
-    # The plugin's tests, against the committed cases.  Node 23.6 and later
-    # run .ts directly, so the tests install nothing; the type check needs
-    # the two dev dependencies in the lockfile.
+    # The plugin's tests, against the committed cases, plus the export check
+    # and type check, which use the dev dependencies in the lockfile.
     runs-on: ubuntu-latest
     name: plugin (node)
     steps:
@@ -29,10 +28,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: install dev dependencies
+        run: cd plugin && npm ci
       - name: node --test
         run: cd plugin && node --test 'test/*.test.ts'
+      - name: exports
+        run: node plugin/tools/check-exports.ts
       - name: typecheck
-        run: cd plugin && npm ci && npm run typecheck
+        run: cd plugin && npm run typecheck
       - name: docs/options.md's option table is up to date
         run: node plugin/tools/gen-option-docs.ts && git diff --exit-code docs/options.md
       # usage-dev is standard-library Python; the runner's own python3

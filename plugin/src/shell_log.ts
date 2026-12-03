@@ -7,7 +7,7 @@ import { drawable } from "./output_lines.ts";
 
 /** The rows the prompt takes in fullscreen, its borders included, which
  * the log band leaves it of the bottom slot's half. */
-export const PROMPT_ROWS = 3;
+const PROMPT_ROWS = 3;
 
 /** The most bytes of a log's tail the band reads, and that a shell's row
  * reads for its last line. */
@@ -60,7 +60,7 @@ export function expanded(w: string, home: string): string | null {
  * one line (BG_NEWLINE) part commands as `;` does.  `/dev/null`, and a
  * target with an expansion left in it, count as no redirect; null for
  * none. */
-export function redirectOf(command: string, cwd: string, home: string):
+function redirectOf(command: string, cwd: string, home: string):
   string | null {
   const cmd = command.split(BG_NEWLINE).join(" ; ");
   const targets = [...cmd.matchAll(STDOUT_REDIRECT)].flatMap((m) => {

@@ -288,7 +288,7 @@ export async function timed<T>($: $, name: string, f: () => Promise<T>): Promise
 /** How many paths one `rm` is handed. */
 export const RM_AT_ONCE = 500
 
-export const AGENT_NAME = /^agent-[\s\S]*\.jsonl$/
+const AGENT_NAME = /^agent-[\s\S]*\.jsonl$/
 /** An agent's meta file, `agent-<id>.meta.json`, beside its transcript. */
 export const AGENT_META_NAME = /^agent-(.+)\.meta\.json$/
 
