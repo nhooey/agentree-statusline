@@ -1130,7 +1130,10 @@ export const MONTH_S = 2629800.0;
 // five-character passthrough, which would draw Mythos as "Mytho" -- a
 // family name with its last letter eaten, which reads as a bug in the
 // status line rather than as a model.
-export const MODEL_FAMILIES = ["Opus", "Sonnet", "Haiku", "Fable", "Mythos"];
+export const MODEL_FAMILIES = [
+  "Opus", "Sonnet", "Haiku", "Fable", "Mythos",
+  "Orchestrator", "Neon", "Carbon", "Hydrogen", "Gemini",
+];
 
 // ════════════════════════════════════════════════════════════════════════════
 // The grid.

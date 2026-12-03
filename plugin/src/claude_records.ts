@@ -52,7 +52,7 @@ import type {
 } from "./transcript_math.ts";
 
 export {
-  BG_COMMAND_MAX, BG_ENDED_KEEP, BG_LABEL_MAX, BG_NEWLINE,
+  BG_ENDED_KEEP, BG_NEWLINE,
   EMPTY_TRANSCRIPT, ETA_LINE, NO_CACHE_SHARES, NO_GIT, NO_LIMITS, P_CR, P_OUT,
   W_CACHE_READ, W_CACHE_WRITE, _stampUtc, cacheShares,
   etaFinish, etaJson, etaOfJson, netToolSeconds, parseEtaReport,

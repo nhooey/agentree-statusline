@@ -306,7 +306,7 @@ export function usdForTokens(
   return [fresh * pi, out * po, cr * pr, cw * pw];
 }
 
-export const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
+const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
   [126976, 126979], [126981, 127182], [127184, 127373], [127375, 127376],
   [127387, 127487], [127491, 127503], [127548, 127551], [127561, 127567],
   [127570, 127583], [127590, 127743], [127777, 127788], [127798, 127798],
@@ -321,7 +321,7 @@ export const EAW_TEXT_PRES: readonly (readonly [number, number])[] = [
   [129756, 129759], [129769, 129775], [129785, 130047],
 ];
 
-export function _textPres(cp: number): boolean {
+function _textPres(cp: number): boolean {
   const hit = EAW_TEXT_PRES.find(([, hi]) => cp <= hi);
   return hit !== undefined && cp >= hit[0];
 }
@@ -445,15 +445,15 @@ export function turnTimes(t: Turn): [number, number] {
   return [turnModelS(t) + t.agent_model_s, t.tool_s + t.agent_tool_s];
 }
 
-export const ETA_SKILL = "coding-agent-usage-line-report-eta";
-export const ETA_PART = String.raw`\p{Nd}+(?:\.\p{Nd}+)? ?[smh]`;
+const ETA_SKILL = "coding-agent-usage-line-report-eta";
+const ETA_PART = String.raw`\p{Nd}+(?:\.\p{Nd}+)? ?[smh]`;
 export const ETA_LINE = new RegExp(
   String.raw`(?<![^\n])[ \t\x60*]*(?:${E_ETA_REPORT}` +
   String.raw`[ \t]*)?skills/${ETA_SKILL}: ETA (${E_ETA_INF}|${ETA_PART}` +
   String.raw`(?:[ \t]*${ETA_PART})*)(?:[ \t]+[—–\-][ \t]` +
   String.raw`[^\n]*?)?[ \t\x60*]*(?![^\n])`, "gu");
-export const ETA_SPLIT = /(\p{Nd}+(?:\.\p{Nd}+)?) ?([smh])/gu;
-export const ETA_UNIT_S: Readonly<Record<string, number>> =
+const ETA_SPLIT = /(\p{Nd}+(?:\.\p{Nd}+)?) ?([smh])/gu;
+const ETA_UNIT_S: Readonly<Record<string, number>> =
   { s: 1.0, m: 60.0, h: 3600.0 };
 
 /** Seconds left from the last ETA line in `text`, or null where none matches. */
