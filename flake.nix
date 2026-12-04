@@ -22,6 +22,17 @@
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Provides `packages.<system>.plans` for `checks.<system>.plans`.
+    software-design-skills = {
+      url = "github:nhooey/software-design-skills";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        systems.follows = "systems";
+        flake-parts.follows = "flake-parts";
+        treefmt-nix.follows = "treefmt-nix";
+        agent-skills-nix.follows = "agent-skills-nix";
+      };
+    };
   };
 
   outputs =
@@ -50,7 +61,7 @@
       };
 
       perSystem =
-        { pkgs, ... }:
+        { pkgs, system, ... }:
         let
           # The one Node: the plugin's node_modules are built with it, and the
           # dev shell runs it.
@@ -151,6 +162,23 @@
               ''
                 bash ${./nix/check-tests.sh}
                 touch $out
+              '';
+
+          # Validate the declarative plan tree under agents/plans/.
+          checks.plans =
+            pkgs.runCommand "agentree-statusline-plans-check"
+              {
+                src = pkgs.lib.fileset.toSource {
+                  root = ./.;
+                  fileset = ./agents/plans;
+                };
+                nativeBuildInputs = [
+                  inputs.software-design-skills.packages.${system}.plans
+                ];
+              }
+              ''
+                plans check --plans "$src/agents/plans"
+                touch "$out"
               '';
 
           treefmt = {

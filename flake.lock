@@ -107,8 +107,41 @@
         "agent-skills-nix": "agent-skills-nix",
         "flake-parts": "flake-parts_2",
         "nixpkgs": "nixpkgs",
+        "software-design-skills": "software-design-skills",
         "systems": "systems_2",
         "treefmt-nix": "treefmt-nix_2"
+      }
+    },
+    "software-design-skills": {
+      "inputs": {
+        "agent-skills-nix": [
+          "agent-skills-nix"
+        ],
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "systems": [
+          "systems"
+        ],
+        "treefmt-nix": [
+          "treefmt-nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796323555,
+        "narHash": "sha256-cwVW/d9FgfA1v4Wlrp6qdvAcBOZrEG1pujDQVUCeW/0=",
+        "owner": "nhooey",
+        "repo": "software-design-skills",
+        "rev": "7b98b807de3af096ba3bace8e73385f6841c3060",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nhooey",
+        "repo": "software-design-skills",
+        "type": "github"
       }
     },
     "systems": {
