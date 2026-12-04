@@ -1,90 +1,71 @@
 # Glyphs and terminals
 
-The readout keeps every figure on a fixed column, and that only works if the
-program knows how many columns each character advances the cursor. Terminals
-disagree about that for emoji, and no published width table matches all of
-them. The program uses one width table with small per-terminal overrides,
-and has been measured in Ghostty, iTerm2 and tmux.
+The readout keeps every figure on a fixed column, and that only works if the program knows how many columns each character advances the cursor.
+Terminals disagree about that for emoji, and no published width table matches all of them.
+The program uses one width table with small per-terminal overrides, and has been measured in Ghostty, iTerm2 and tmux.
 
-JetBrains IDEs have no profile of their own: their terminal
-[runs on libghostty](https://blog.jetbrains.com/platform/2026/10/jetbrains-terminal-now-uses-ghostty/)
-from the 2026.3 release, so it is treated as any other terminal.
+JetBrains IDEs have no profile of their own: their terminal [runs on libghostty](https://blog.jetbrains.com/platform/2026/10/jetbrains-terminal-now-uses-ghostty/) from the 2026.3 release, so it is treated as any other terminal.
 
 ## Choosing a glyph
 
 A new mark must be:
 
-1. **One codepoint.** No variation selector (U+FE0F), no ZWJ sequence, no
-   skin tone, no flag.
+1. **One codepoint.**
+   No variation selector (U+FE0F), no ZWJ sequence, no skin tone, no flag.
 2. **East Asian Width `W`.**
 
    ```sh
    python3 -c "import unicodedata as u; print(u.east_asian_width('⌛'))"
    ```
 
-   `W` is safe. `N` (Neutral) and `A` (Ambiguous) are the codepoints terminals
-   disagree about: many are text-presentation by default and draw one column
-   in some terminals and two in others. Ambiguous includes box-drawing
-   characters, which is why the column rule is ASCII `|` and not `│`.
-3. **Unicode 9 or older**, preferably from U+1F300 up, so an older terminal
-   font still has it.
-4. **Outside U+1F900–U+1F90B.** The program treats that band as wide, and
-   Ghostty does not.
-5. **Declared as an `E_*` constant** in `plugin/src/spec.ts`
-   and used by name, never as a literal in a renderer. `tests/probe-advance.sh`
-   finds the glyphs to measure by reading those constants out of
-   `plugin/src/spec.ts`; a literal is a glyph nobody measures.
+   `W` is safe.
+   `N` (Neutral) and `A` (Ambiguous) are the codepoints terminals disagree about: many are text-presentation by default and draw one column in some terminals and two in others.
+   Ambiguous includes box-drawing characters, which is why the column rule is ASCII `|` and not `│`.
+3. **Unicode 9 or older**, preferably from U+1F300 up, so an older terminal font still has it.
+4. **Outside U+1F900–U+1F90B.**
+   The program treats that band as wide, and Ghostty does not.
+5. **Declared as an `E_*` constant** in `plugin/src/spec.ts` and used by name, never as a literal in a renderer.
+   `tests/probe-advance.sh` finds the glyphs to measure by reading those constants out of `plugin/src/spec.ts`; a literal is a glyph nobody measures.
 
-Then measure it. Run `usage-dev probe-advance` in a real terminal tab and
-check it advances two columns, and look at the plugin's rows drawn with it. A
-glyph can measure correctly and still paint wrong.
+Then measure it.
+Run `usage-dev probe-advance` in a real terminal tab and check it advances two columns, and look at the plugin's rows drawn with it.
+A glyph can measure correctly and still paint wrong.
 
-One glyph in use breaks rule 3: 🤏 `E_ROW_COMPACT` (U+1F90F) is Unicode 12. It
-measures two columns in Ghostty, so it stays. If it ever
-needs replacing, 📉 U+1F4C9 and 🔽 U+1F53D both satisfy every rule. 🗜 U+1F5DC
-does not: it is Neutral, Unicode 7, and text-presentation by default.
+One glyph in use breaks rule 3: 🤏 `E_ROW_COMPACT` (U+1F90F) is Unicode 12.
+It measures two columns in Ghostty, so it stays.
+If it ever needs replacing, 📉 U+1F4C9 and 🔽 U+1F53D both satisfy every rule.
+🗜 U+1F5DC does not: it is Neutral, Unicode 7, and text-presentation by default.
 
-Two sets of agent-panel glyphs break rule 2 on purpose. The tree glyphs ◯ ⏺
-├ └ │ (`E_TREE_*`) are Ambiguous or Neutral because they are the tree Claude
-Code draws one column wide at the left of every agent row; the grid counts
-that chrome toward a row's width (`PANEL_CHROME`), so the width matters. The
-Braille gauge cells (`E_GAUGE`) are Neutral, but have no emoji form for a
-terminal to widen, and U+2800 holds a gauge's width at a zero share. Both
-are `E_*` constants, so `probe-advance.sh` measures them.
+Two sets of agent-panel glyphs break rule 2 on purpose.
+The tree glyphs ◯ ⏺ ├ └ │ (`E_TREE_*`) are Ambiguous or Neutral because they are the tree Claude Code draws one column wide at the left of every agent row; the grid counts that chrome toward a row's width (`PANEL_CHROME`), so the width matters.
+The Braille gauge cells (`E_GAUGE`) are Neutral, but have no emoji form for a terminal to widen, and U+2800 holds a gauge's width at a zero share.
+Both are `E_*` constants, so `probe-advance.sh` measures them.
 
-⛳'s figure ∞ (`E_ETA_INF`, U+221E) breaks rule 2 too: it is Ambiguous, but
-it is the figure an agent writes in its report, and the readout draws what
-was written. `visWidth` counts it one column, and `probe-advance.sh`
-measures it.
+⛳'s figure ∞ (`E_ETA_INF`, U+221E) breaks rule 2 too: it is Ambiguous, but it is the figure an agent writes in its report, and the readout draws what was written.
+`visWidth` counts it one column, and `probe-advance.sh` measures it.
 
 ## Diagnosing a misaligned row
 
-**Measure, don't infer.** A width deduced from which row looks wrong has been
-wrong repeatedly; the probe asks the terminal directly. Run it after a terminal
-update, and before changing any glyph or `EAW_WIDE` entry.
+**Measure, don't infer.**
+A width deduced from which row looks wrong has been wrong repeatedly; the probe asks the terminal directly.
+Run it after a terminal update, and before changing any glyph or `EAW_WIDE` entry.
 
-**Tell a layout fault from a paint fault** before fixing either. Ask for the
-row as pasted text:
+**Tell a layout fault from a paint fault** before fixing either.
+Ask for the row as pasted text:
 
-- A **layout** fault moves a whole cell and is still there in the paste. The
-  program's width arithmetic is wrong.
-- A **paint** fault corrupts individual characters (`1sm` where the value is
-  `1s`) and is gone in the paste, because the buffer is right and only the
-  screen is wrong. The terminal's font fallback is the usual cause; a
-  different glyph is the usual fix.
+- A **layout** fault moves a whole cell and is still there in the paste.
+  The program's width arithmetic is wrong.
+- A **paint** fault corrupts individual characters (`1sm` where the value is `1s`) and is gone in the paste, because the buffer is right and only the screen is wrong.
+  The terminal's font fallback is the usual cause; a different glyph is the usual fix.
 
 ## Why `vis_width` is not a correct Unicode implementation
 
-`vis_width` counts per codepoint, with no grapheme clustering, using the
-hand-maintained `EAW_WIDE` table instead of `unicodedata`. Both look like bugs
-and both are deliberate: **replacing it with `wcwidth`, `unicodedata`, or any
-standards-correct implementation misaligns every row.** The standard answers
-what the character *should* do; the table records what the terminal *does*.
-A runtime's own Unicode tables lag too: Python 3.9's `unicodedata` ships
-Unicode 13, older than several glyphs in conversation text.
+`vis_width` counts per codepoint, with no grapheme clustering, using the hand-maintained `EAW_WIDE` table instead of `unicodedata`.
+Both look like bugs and both are deliberate: **replacing it with `wcwidth`, `unicodedata`, or any standards-correct implementation misaligns every row.**
+The standard answers what the character *should* do; the table records what the terminal *does*.
+A runtime's own Unicode tables lag too: Python 3.9's `unicodedata` ships Unicode 13, older than several glyphs in conversation text.
 
-`EAW_WIDE` is a generated East Asian Width table corrected against the
-probe:
+`EAW_WIDE` is a generated East Asian Width table corrected against the probe:
 
 | Range | Correction |
 |---|---|
@@ -93,14 +74,14 @@ probe:
 
 Two known imprecisions are left in on purpose:
 
-- **U+1F900–U+1F90B** is Neutral in the standard, and Ghostty advances one
-  where the table says two. No glyph in the layout lives in that band.
+- **U+1F900–U+1F90B** is Neutral in the standard, and Ghostty advances one where the table says two.
+  No glyph in the layout lives in that band.
 - **U+26EA–U+270B** (9962–9995) mixes narrow dingbats (✀) and wide emoji (✅).
-  No single entry is right for both. It costs nothing because chat text has
-  the U+2190–U+2BFF block replaced before it is measured.
+  No single entry is right for both.
+  It costs nothing because chat text has the U+2190–U+2BFF block replaced before it is measured.
 
-**Keep `EAW_WIDE` sorted.** The lookup stops at the first range starting above
-the codepoint, so an out-of-order entry is never read.
+**Keep `EAW_WIDE` sorted.**
+The lookup stops at the first range starting above the codepoint, so an out-of-order entry is never read.
 
 ## Terminal profiles
 
@@ -112,22 +93,14 @@ the codepoint, so an out-of-order entry is never read.
 | `iterm` | `TERM_PROGRAM=iTerm.app` |
 | `unknown` | anything else |
 
-`widths_for` gives each profile its overrides: codepoints that advance one
-where the table says two, codepoints that advance two where it says one, and
-whether the terminal clusters graphemes. `unknown` does not cluster at all:
-a skin-tone sequence counts 4 columns, a ZWJ sequence 5, a flag 4, a keycap
-3, and VS16 adds 1.
+`widths_for` gives each profile its overrides: codepoints that advance one where the table says two, codepoints that advance two where it says one, and whether the terminal clusters graphemes.
+`unknown` does not cluster at all: a skin-tone sequence counts 4 columns, a ZWJ sequence 5, a flag 4, a keycap 3, and VS16 adds 1.
 
-The override entries are for glyphs the layout does not draw (⏱ U+23F1,
-🕰 U+1F570). Against the current glyph set the probe emits
-empty override tables in every profile; the entries are kept as a record of
-how those terminals behave.
+The override entries are for glyphs the layout does not draw (⏱ U+23F1, 🕰 U+1F570).
+Against the current glyph set the probe emits empty override tables in every profile; the entries are kept as a record of how those terminals behave.
 
-`tmux` is checked first on the evidence that tmux over iTerm2 measured the
-same as bare iTerm2, and Ghostty under tmux agreed. For another host terminal,
-`probe-advance.sh` under tmux settles whether the `tmux` profile is right
-glyph by glyph: a glyph whose advance differs from the table means it needs
-its own profile.
+`tmux` is checked first on the evidence that tmux over iTerm2 measured the same as bare iTerm2, and Ghostty under tmux agreed.
+For another host terminal, `probe-advance.sh` under tmux settles whether the `tmux` profile is right glyph by glyph: a glyph whose advance differs from the table means it needs its own profile.
 
 ## Measurements on record
 
@@ -139,5 +112,4 @@ A specimen-row self-test and `probe-advance.sh` have been run in:
 | Ghostty, no tmux | 👥 advances two |
 | iTerm2 under tmux | the same as bare iTerm2, except one keycap sequence |
 
-That covers every mark on the readout, including 🎤 💯 💳 🎮 👥 🤏, ▴ ▾, the
-`|` rule, and the subscript digits `E_SUB_DIGITS`.
+That covers every mark on the readout, including 🎤 💯 💳 🎮 👥 🤏, ▴ ▾, the `|` rule, and the subscript digits `E_SUB_DIGITS`.
