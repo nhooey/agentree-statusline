@@ -10,6 +10,7 @@ import { LOG_TAIL_BYTES, logFile, logRows, tailLines } from '../src/shell_log.ts
 import {
   accountHide, accountLine, bandScoped, drawnIn, rootDrawn, treeAgentIds,
 } from '../src/band.ts'
+import { docResourceGate, resourceGateLine } from '../src/resource_gate.ts'
 import type { BandOpts } from '../src/band.ts'
 import type { Options, Place } from '../src/options_spec.ts'
 import type { Dict } from '../src/py.ts'
@@ -201,7 +202,13 @@ export async function bandNow($: $, isWorking: boolean, place: Place):
     ? accountLine(st, fig, accountHide(o.hide, o.weeklyWindows),
       cols - (opts.inset ?? 0), await home($), opts.indent ?? 0,
       rootedIn(o, running)) : []
+  const nowSec = typeof (fig.clock as Dict | undefined)?.now === 'number'
+    ? (fig.clock as Dict).now as number : 0
+  const gate = o.rows.account.place === place
+    ? resourceGateLine(st, docResourceGate(fig), nowSec * 1000, null,
+      o.hide, cols - (opts.inset ?? 0), opts.indent ?? 0) : []
   return [...account.length ? [{ scope: 'account', spans: account }] : [],
+    ...gate.length ? [{ scope: 'resource-gate', spans: gate }] : [],
     ...bandScoped(st, fig, cols, o.hide, opts)]
 }
 

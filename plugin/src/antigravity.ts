@@ -16,6 +16,8 @@ import { ctxWindowFor, statusFigures } from "./claude.ts";
 import {
   ROW_NAMES, accountLine, bandLines, drawnIn, rootDrawn,
 } from "./band.ts";
+import { resourceGateLine } from "./resource_gate.ts";
+import type { ResourceGateSnapshot } from "./resource_gate.ts";
 import type { Phase } from "./band.ts";
 import type { TreeAgents } from "./band_tree.ts";
 import type { Live, Options, Place } from "./options_spec.ts";
@@ -44,6 +46,7 @@ type AntigravityRenderInputs = {
   readonly rate?: number | null;
   readonly calib?: Calib | null;
   readonly plain?: boolean;
+  readonly resourceGate?: ResourceGateSnapshot | null;
 };
 
 /** Build the complete FiguresDoc (including `agents: TreeAgents`) for Antigravity. */
@@ -198,10 +201,26 @@ export function renderAntigravityBand(inp: AntigravityRenderInputs): string {
       linger: inp.options.finishedWithin,
     });
 
+  const gateFor = (place: Place): readonly Span[][] => {
+    if (rowsCfg.account.place !== place || !inp.resourceGate) return [];
+    const row = resourceGateLine(
+      st,
+      inp.resourceGate.status,
+      inp.nowEpoch * 1000,
+      inp.resourceGate.pidAlive,
+      hide,
+      cols,
+      0,
+    );
+    return row.length > 0 ? [row] : [];
+  };
+
   const allLines: readonly Span[][] = [
     ...accountFor("above"),
+    ...gateFor("above"),
     ...bandFor("above"),
     ...accountFor("footer"),
+    ...gateFor("footer"),
     ...bandFor("footer"),
   ];
 
