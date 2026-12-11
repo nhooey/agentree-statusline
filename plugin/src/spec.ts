@@ -957,6 +957,16 @@ export const E_TURN_AHEAD = "🔻";           // 🔻  before 🔖 on the line u
 export const TURN_ID_HEX = 8;              // how much of the promptId 🔖 prints: a UUID's
                                            // first group, enough to grep the transcript.
 
+// Resource-gating status row (resource-gate daemon status.json).
+// Every glyph is one code point, Unicode <= 6.0, Emoji_Presentation=Yes,
+// and inside EAW_WIDE (two columns everywhere, no variation selector).
+export const E_GATE = "🚧";                // U+1F6A7 — resource-gate row head
+export const E_GATE_JOBS = "⚡";           // U+26A1  — jobserver tokens in use / target
+export const E_GATE_SLOTS = "🔒";          // U+1F512 — heavy-command slots active / limit (+ queued)
+export const E_GATE_MEM = "📊";            // U+1F4CA — macOS memory pressure & compressor/swap
+export const E_GATE_THERM = "🔥";          // U+1F525 — Apple Silicon thermal state
+export const E_GATE_BLOCK = "⛔";          // U+26D4  — admission blocked reason
+
 // ════════════════════════════════════════════════════════════════════════════
 // Width tables.
 //
