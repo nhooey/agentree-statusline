@@ -1,6 +1,6 @@
 ---
 name: coding-agent-usage-line-report-eta
-description: Report a running ETA while working on any task expected to take more than about a minute, as the main agent or as a subagent. Use it at the start of such a task. agentree-statusline reads the report from the transcript and draws it on the agent's row in the agent panel, and on the status line, as a countdown and a progress bar.
+description: Report a running ETA for tasks over a minute so agentree-statusline draws a countdown and progress bar.
 ---
 
 # Report an ETA
