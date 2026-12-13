@@ -8,7 +8,7 @@ See `README.md`.
 
 ## Build and test
 
-Enter the dev shell with `nix develop` (or direnv); it installs the project's skills into `.agents/skills/`.
+Enter the dev shell with `nix develop` (or direnv); project skills are declared in `.agents/skills.yaml`.
 Then:
 
 - `tests`: every suite, or the ones named (`usage-dev test`).

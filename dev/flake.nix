@@ -15,19 +15,6 @@
 
     dev-systems.url = "github:nix-systems/default";
 
-    # The dev-shell skills wiring (`flakeModules.devshellSkills`), which
-    # bundles `numtide/devshell`. The skill sources are not inputs here: they
-    # live only in `skills-devshell/`'s lock, which the dev shell runs on
-    # entry, so neither this flake nor the root flake carries skill inputs.
-    agent-skills-nix = {
-      url = "github:nhooey/agent-skills-nix";
-      inputs = {
-        nixpkgs.follows = "dev-nixpkgs";
-        flake-parts.follows = "dev-flake-parts";
-        systems.follows = "dev-systems";
-      };
-    };
-
     declarative-plans = {
       url = "github:nhooey/declarative-plans";
       inputs = {
@@ -37,13 +24,17 @@
       };
     };
 
+    devshell = {
+      url = "github:numtide/devshell";
+      inputs.nixpkgs.follows = "dev-nixpkgs";
+    };
+
     document-skills = {
       url = "github:nhooey/document-skills";
       inputs = {
         nixpkgs.follows = "dev-nixpkgs";
         flake-parts.follows = "dev-flake-parts";
         systems.follows = "dev-systems";
-        agent-skills-nix.follows = "agent-skills-nix";
         treefmt-nix.follows = "treefmt-nix";
       };
     };
