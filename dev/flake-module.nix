@@ -5,20 +5,9 @@
 }:
 {
   imports = [
-    # Bundles numtide/devshell, the skills startup that installs
-    # skills-devshell/'s skills into .claude/skills, and the check, fmt,
-    # update-flake, reap-skills and update-skills-devshell commands.
-    inputs.agent-skills-nix.flakeModules.devshellSkills
+    inputs.devshell.flakeModule
     inputs.treefmt-nix.flakeModule
   ];
-
-  agent-skills-nix.devshellSkills = {
-    name = "agentree-statusline";
-    motd = ''
-      {bold}{14}📊 Entering the agentree-statusline dev shell{reset}
-      Run {bold}menu{reset} to list available commands.
-    '';
-  };
 
   perSystem =
     { pkgs, system, ... }:
@@ -41,8 +30,12 @@
       markdownSentencePerLinePkg = inputs.document-skills.packages.${system}.markdown-sentence-per-line;
     in
     {
-      # Repo-specific packages and commands, merged onto the module's.
       devshells.default = {
+        name = "agentree-statusline";
+        motd = ''
+          {bold}{14}📊 Entering the agentree-statusline dev shell{reset}
+          Run {bold}menu{reset} to list available commands.
+        '';
         packages = [
           nodejs
           pkgs.babashka
@@ -63,7 +56,27 @@
         # One tool, tools/usage-dev.py, holds the repository's commands
         # (`usage-dev --list`); the menu adds the two run most.
         commands = [
+          # check
+          {
+            category = "check";
+            name = "check";
+            help = "run nix flake check";
+            command = "nix flake check";
+          }
+          {
+            category = "check";
+            name = "fmt";
+            help = "format the repository with treefmt";
+            command = "nix fmt";
+          }
+
           # dev
+          {
+            category = "dev";
+            name = "plugin-build";
+            help = "build the plugin a `--plugin-dir result-plugin` session loads, then /reload-plugins there; new files need `git add` first";
+            command = ''nix build "$PRJ_ROOT#plugin" --out-link "$PRJ_ROOT/result-plugin"'';
+          }
           {
             category = "dev";
             name = "usage-dev";
@@ -71,11 +84,12 @@
             command = ''python3 "$PRJ_ROOT/tools/usage-dev.py" "$@"'';
           }
 
+          # nix
           {
-            category = "dev";
-            name = "plugin-build";
-            help = "build the plugin a `--plugin-dir result-plugin` session loads, then /reload-plugins there; new files need `git add` first";
-            command = ''nix build "$PRJ_ROOT#plugin" --out-link "$PRJ_ROOT/result-plugin"'';
+            category = "nix";
+            name = "update-flake";
+            help = "update flake.lock and dev/flake.lock";
+            command = ''nix flake update --flake "$PRJ_ROOT" && nix flake update --flake "$PRJ_ROOT/dev"'';
           }
 
           # test
