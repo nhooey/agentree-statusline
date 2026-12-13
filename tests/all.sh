@@ -62,6 +62,8 @@ typecheck|plugin|npm run -s typecheck
 typecheck-plugin|plugin|npm run -s typecheck:plugin
 plugin-test|plugin|npm run -s test:plugin
 plugin-validate|plugin|claude plugin validate .
+terminal-width-test|terminal-width|claude plugin test .
+terminal-width-validate|terminal-width|claude plugin validate .
 '
 
 now() {
