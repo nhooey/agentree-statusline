@@ -2,9 +2,11 @@
 # of the source, with HOME empty and every suite that can run in a build.
 #
 # Left out, each for what a build does not have:
-#   typecheck-plugin  plugin/.claude-plugin/types, written by Claude Code
-#   plugin-test       the claude CLI
-#   plugin-validate   the claude CLI
+#   typecheck-plugin         plugin/.claude-plugin/types, written by Claude Code
+#   plugin-test              the claude CLI
+#   plugin-validate          the claude CLI
+#   terminal-width-test      the claude CLI
+#   terminal-width-validate  the claude CLI
 #
 # The copy is made a repository of one commit, the flake's source as it
 # is: the folds of plugin/test list the fixtures with `git ls-files`, and
@@ -26,4 +28,4 @@ git -c user.name=check -c user.email=check@localhost commit -qm source
 # Linked after the commit, and ignored by .gitignore, as in a checkout.
 ln -s "$pluginNodeModules" plugin/node_modules
 
-bash tests/all.sh --skip typecheck-plugin,plugin-test,plugin-validate
+bash tests/all.sh --skip typecheck-plugin,plugin-test,plugin-validate,terminal-width-test,terminal-width-validate

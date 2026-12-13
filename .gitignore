@@ -4,6 +4,7 @@ plugin/node_modules
 # The engine's types for the plugin, which it writes on loading it; see
 # plugin/README.md for laying them by hand.
 plugin/.claude-plugin/types/
+terminal-width/.claude-plugin/types/
 *.pyc
 .DS_Store
 

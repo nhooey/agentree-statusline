@@ -128,6 +128,25 @@
               jq -e '.ok == true and (.errors | length == 0) and (.warnings | length == 0)' <<<"$out_json" >/dev/null
               touch "$out"
             '';
+
+        terminal-width =
+          let
+            pkg = self.packages.${system}.terminal-width;
+          in
+          pkgs.runCommand "terminal-width-check"
+            {
+              nativeBuildInputs = [ pkgs.jq ];
+            }
+            ''
+              set -euo pipefail
+              jq -e '.name == "terminal-width" and .types == "./types/index.d.ts"' ${pkg}/.claude-plugin/plugin.json >/dev/null
+              jq -e '.modules == ["./register.ts"]' ${pkg}/hooks/hooks.json >/dev/null
+              test -f ${pkg}/hooks/register.ts
+              test -f ${pkg}/types/index.d.ts
+              test ! -e ${pkg}/tests
+              test ! -e ${pkg}/tsconfig.json
+              touch "$out"
+            '';
       };
 
       treefmt = {

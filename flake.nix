@@ -61,6 +61,19 @@
               ];
             };
           } "cp -R $src $out";
+
+          # The terminal-width plugin as the engine loads it: its manifest,
+          # hooks, and state contract, without its tests or tsconfig.
+          packages.terminal-width = pkgs.runCommand "terminal-width-plugin" {
+            src = pkgs.lib.fileset.toSource {
+              root = ./terminal-width;
+              fileset = pkgs.lib.fileset.unions [
+                ./terminal-width/.claude-plugin/plugin.json
+                ./terminal-width/hooks
+                ./terminal-width/types
+              ];
+            };
+          } "cp -R $src $out";
         };
     };
 }
