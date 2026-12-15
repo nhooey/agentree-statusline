@@ -11,7 +11,7 @@ terminal-width/.claude-plugin/types/
 # Nix: build outputs, and the dev shell's state.
 result
 result-*
-.direnv/
+/.direnv/
 
 # Project-scope skill installs from skills.yaml reconciliation, symlinks into
 # the Nix store; the skills' preferences files beside them are the project's
