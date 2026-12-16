@@ -24,8 +24,8 @@ A new mark must be:
 3. **Unicode 9 or older**, preferably from U+1F300 up, so an older terminal font still has it.
 4. **Outside U+1F900–U+1F90B.**
    The program treats that band as wide, and Ghostty does not.
-5. **Declared as an `E_*` constant** in `plugin/src/spec.ts` and used by name, never as a literal in a renderer.
-   `tests/probe-advance.sh` finds the glyphs to measure by reading those constants out of `plugin/src/spec.ts`; a literal is a glyph nobody measures.
+5. **Declared as an `E_*` constant** in `plugins/agentree-statusline/src/spec.ts` and used by name, never as a literal in a renderer.
+   `tests/probe-advance.sh` finds the glyphs to measure by reading those constants out of `plugins/agentree-statusline/src/spec.ts`; a literal is a glyph nobody measures.
 
 Then measure it.
 Run `usage-dev probe-advance` in a real terminal tab and check it advances two columns, and look at the plugin's rows drawn with it.

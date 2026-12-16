@@ -45,19 +45,19 @@
         { pkgs, ... }:
         {
           # The plugin as the engine loads it: its manifest, hooks, sources,
-          # state contract and defaults, without its tests, tools or
+          # state contract and defaults, without its tests, scripts or
           # node_modules.  A session started with `--plugin-dir result-plugin`
-          # runs this build, so an edit under plugin/ reaches it only after
-          # `plugin-build` and /reload-plugins.
+          # runs this build, so an edit under plugins/agentree-statusline/
+          # reaches it only after `plugin-build` and /reload-plugins.
           packages.plugin = pkgs.runCommand "agentree-statusline-plugin" {
             src = pkgs.lib.fileset.toSource {
-              root = ./plugin;
+              root = ./plugins/agentree-statusline;
               fileset = pkgs.lib.fileset.unions [
-                ./plugin/.claude-plugin/plugin.json
-                ./plugin/defaults
-                ./plugin/hooks
-                ./plugin/src
-                ./plugin/types
+                ./plugins/agentree-statusline/.claude-plugin/plugin.json
+                ./plugins/agentree-statusline/defaults
+                ./plugins/agentree-statusline/hooks
+                ./plugins/agentree-statusline/src
+                ./plugins/agentree-statusline/types
               ];
             };
           } "cp -R $src $out";
@@ -66,11 +66,11 @@
           # hooks, and state contract, without its tests or tsconfig.
           packages.terminal-width = pkgs.runCommand "terminal-width-plugin" {
             src = pkgs.lib.fileset.toSource {
-              root = ./terminal-width;
+              root = ./plugins/terminal-width;
               fileset = pkgs.lib.fileset.unions [
-                ./terminal-width/.claude-plugin/plugin.json
-                ./terminal-width/hooks
-                ./terminal-width/types
+                ./plugins/terminal-width/.claude-plugin/plugin.json
+                ./plugins/terminal-width/hooks
+                ./plugins/terminal-width/types
               ];
             };
           } "cp -R $src $out";

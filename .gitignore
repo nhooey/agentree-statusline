@@ -1,10 +1,10 @@
 __pycache__/
 # A directory from npm, or the dev shell's link into the Nix store.
-plugin/node_modules
+plugins/agentree-statusline/node_modules
 # The engine's types for the plugin, which it writes on loading it; see
-# plugin/README.md for laying them by hand.
-plugin/.claude-plugin/types/
-terminal-width/.claude-plugin/types/
+# plugins/agentree-statusline/README.md for laying them by hand.
+plugins/agentree-statusline/.claude-plugin/types/
+plugins/terminal-width/.claude-plugin/types/
 *.pyc
 .DS_Store
 

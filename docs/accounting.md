@@ -158,7 +158,7 @@ See [the receipt](layout.md#the-receipt) for how the tree is drawn.
 ### Agent folds
 
 Every read reads every agent file of the session, and a long session can have hundreds of them.
-So each file's fold is saved, per session, in `claude-agent-fold-<digest>/` in private state, as `plugin/src/state_spec.ts`'s `agent-fold` row names it, and a read takes only the lines written since.
+So each file's fold is saved, per session, in `claude-agent-fold-<digest>/` in private state, as `plugins/agentree-statusline/src/state_spec.ts`'s `agent-fold` row names it, and a read takes only the lines written since.
 A saved fold is read only while the 4 KiB before its offset are the bytes it was folded from, so a file rewritten in place is read afresh.
 Requests are deduped across files after the folds, on every read, so a saved fold never changes which requests are counted.
 
@@ -244,7 +244,7 @@ A scan reads only what was appended since.
 A file that shrank, or whose bytes before the offset changed, is read again from the start.
 Reading everything took 6.2 seconds on a week of 836 MB; a scan from the cache takes a tenth of a second.
 The plugin writes it through a temporary file renamed over it.
-Its name is a digest of its format in `plugin/src/state_spec.ts`, which moves when the prices or what is billed do, so only such a change starts it cold.
+Its name is a digest of its format in `plugins/agentree-statusline/src/state_spec.ts`, which moves when the prices or what is billed do, so only such a change starts it cold.
 
 **Too small to divide by.**
 Percentages arrive as whole numbers, so a reading of 1% means anywhere from 0.5% to 1.5%. Below 2% (`CALIB_MIN_PCT`) no rate is derived and the shares print `?`.
@@ -289,7 +289,7 @@ See [usage sources](usage-sources.md) for how the reading is chosen and how old 
 ## State kept between loads
 
 The plugin keeps what it has learnt in files in its private state directory (see [refresh and storage](usage-sources.md#refresh-and-storage)), so a reload or a new session starts from it: the calibration and the window scan (see [caching](#plan-window-shares)), the transcript's and each agent's folds, the inbox's, and the last usage-source reading.
-Each kind, its name and its format are in `plugin/src/state_spec.ts`; a session's files are named by a SHA-256 digest of its key.
+Each kind, its name and its format are in `plugins/agentree-statusline/src/state_spec.ts`; a session's files are named by a SHA-256 digest of its key.
 
 ## Compactions
 
