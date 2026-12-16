@@ -9,7 +9,7 @@ Its rows share one grid, so every figure stays on the same screen column on ever
 
 ## Above the prompt and under the footer line
 
-Drawn by the `agentree-statusline` plugin in [`plugin/`](plugin/README.md), one scope a row.
+Drawn by the `agentree-statusline` plugin in [`plugins/agentree-statusline/`](plugins/agentree-statusline/README.md), one scope a row.
 Above the prompt, the session's threads as a tree: 🎮 the session at its root, then 🧵 the main thread with, under it, 🎤 its turn while it runs and the subagents it started, and under each thread the background shells (💻) and Monitors (📡) it has open; under Claude Code's own footer line, the 💳 account, just over the agent panel, whose rows Claude Code draws itself.
 Here the two places are drawn together, the prompt between them left out:
 
@@ -78,9 +78,9 @@ claude plugin marketplace add "$PWD"
 claude plugin install agentree-statusline@agentree-statusline
 ```
 
-Its settings, such as the usage source and what it hides, are in the [configuration files](docs/options.md#configuration-files); [`plugin/README.md`](plugin/README.md) has the rest.
+Its settings, such as the usage source and what it hides, are in the [configuration files](docs/options.md#configuration-files); [`plugins/agentree-statusline/README.md`](plugins/agentree-statusline/README.md) has the rest.
 
-Every setting's default is in one YAML file, [`plugin/defaults/config.yaml`](plugin/defaults/config.yaml), which the plugin reads at every load.
+Every setting's default is in one YAML file, [`plugins/agentree-statusline/defaults/config.yaml`](plugins/agentree-statusline/defaults/config.yaml), which the plugin reads at every load.
 To change a setting, write only that key in your own file; every key it leaves out keeps the default, and follows the defaults file as it changes:
 
 ```sh
@@ -90,7 +90,7 @@ echo 'mark-spacing: false' > ~/.config/agentree-statusline/config.yaml
 
 A project's settings go in its own `.config/agentree-statusline/` instead; see [Configuration files](docs/options.md#configuration-files).
 
-For ⛳ ETAs, the `agentree-statusline` plugin gives each session and subagent the ETA instruction, the short form in [`plugin/hooks/eta-instruction.md`](plugin/hooks/eta-instruction.md).
+For ⛳ ETAs, the `agentree-statusline` plugin gives each session and subagent the ETA instruction, the short form in [`plugins/agentree-statusline/hooks/eta-instruction.md`](plugins/agentree-statusline/hooks/eta-instruction.md).
 A session gets it as its first prompt's context, and again after a compaction or `/clear`; a subagent gets it at the end of the prompt it is spawned with.
 Neither route relies on the `SessionStart` or `SubagentStart` hooks, whose events Claude Code's built-in cc-plugin-sec-default sends on past the plugin on a machine with managed settings, and each conversation gets one copy.
 Link the skill as well, which holds the full rules and what `recurse` asks for; where the plugin is not enabled, also tell agents to use the skill:

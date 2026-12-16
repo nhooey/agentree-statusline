@@ -16,13 +16,16 @@
       # dev shell runs it.
       nodejs = pkgs.nodejs_26;
 
-      # plugin/'s npm dependencies (TypeScript, Node's types), each fetched
-      # by the integrity hash its package-lock.json records: no
-      # `npm ci`, and no hash to keep beside the lock. Built from the
-      # two files alone, so an edit elsewhere in plugin/ rebuilds nothing.
+      # plugins/agentree-statusline/'s npm dependencies (TypeScript, Node's
+      # types), each fetched by the integrity hash its package-lock.json
+      # records: no `npm ci`, and no hash to keep beside the lock. Built from
+      # the two files alone, so an edit elsewhere in the plugin rebuilds
+      # nothing.
       pluginNodeModules = pkgs.importNpmLock.buildNodeModules {
-        package = builtins.fromJSON (builtins.readFile ../plugin/package.json);
-        packageLock = builtins.fromJSON (builtins.readFile ../plugin/package-lock.json);
+        package = builtins.fromJSON (builtins.readFile ../plugins/agentree-statusline/package.json);
+        packageLock = builtins.fromJSON (
+          builtins.readFile ../plugins/agentree-statusline/package-lock.json
+        );
         inherit nodejs;
       };
 
@@ -40,7 +43,7 @@
           nodejs
           pkgs.babashka
           pkgs.git
-          # For the scripts under tools/: usage-dev and the fixture and
+          # For the scripts under scripts/: usage-dev and the fixture and
           # palette reviews.
           pkgs.python3
           plansPkg
@@ -52,8 +55,8 @@
             value = "${pluginNodeModules}/node_modules";
           }
         ];
-        devshell.startup.link-node-modules.text = builtins.readFile ../nix/link-node-modules.sh;
-        # One tool, tools/usage-dev.py, holds the repository's commands
+        devshell.startup.link-node-modules.text = builtins.readFile ../scripts/link-node-modules.sh;
+        # One tool, scripts/usage-dev.py, holds the repository's commands
         # (`usage-dev --list`); the menu adds the two run most.
         commands = [
           # check
@@ -81,7 +84,7 @@
             category = "dev";
             name = "usage-dev";
             help = "test, generate, draw and update: usage-dev --list names each command";
-            command = ''python3 "$PRJ_ROOT/tools/usage-dev.py" "$@"'';
+            command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" "$@"'';
           }
 
           # nix
@@ -97,19 +100,19 @@
             category = "test";
             name = "tests";
             help = "run every suite, or the ones named; --repeat N to catch a flake (usage-dev test)";
-            command = ''python3 "$PRJ_ROOT/tools/usage-dev.py" test "$@"'';
+            command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" test "$@"'';
           }
           {
             category = "test";
             name = "typecheck";
             help = "type-check the plugin (usage-dev typecheck)";
-            command = ''python3 "$PRJ_ROOT/tools/usage-dev.py" typecheck "$@"'';
+            command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" typecheck "$@"'';
           }
         ];
       };
 
       checks = {
-        # Every suite tests/all.sh runs that a build can (nix/check-tests.sh
+        # Every suite tests/all.sh runs that a build can (scripts/check-tests.sh
         # names those left out), with the fixture generators checked too.
         tests =
           pkgs.runCommand "agentree-statusline-tests"
@@ -123,7 +126,7 @@
               pluginNodeModules = "${pluginNodeModules}/node_modules";
             }
             ''
-              bash ${../nix/check-tests.sh}
+              bash ${../scripts/check-tests.sh}
               touch $out
             '';
 

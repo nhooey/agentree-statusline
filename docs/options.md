@@ -1,7 +1,7 @@
 # Options
 
 Every option is a key of a [configuration file](#configuration-files), which the plugin reads; there is no command line.
-Every key and its default is in [`plugin/defaults/config.yaml`](../plugin/defaults/config.yaml).
+Every key and its default is in [`plugins/agentree-statusline/defaults/config.yaml`](../plugins/agentree-statusline/defaults/config.yaml).
 
 | I want to… | Set |
 |---|---|
@@ -113,7 +113,7 @@ A path that starts with `*` is quoted, since a plain `*` starts a YAML alias.
 
 ## Configuration files
 
-Every option is in [`plugin/defaults/config.yaml`](../plugin/defaults/config.yaml), with its default and a line on what it does.
+Every option is in [`plugins/agentree-statusline/defaults/config.yaml`](../plugins/agentree-statusline/defaults/config.yaml), with its default and a line on what it does.
 
 ### Starting from the defaults
 
@@ -159,7 +159,7 @@ A setting comes from the first of these that has it:
 | `project-local` | `<root>/.config/agentree-statusline/config.local.yaml`: one person's, not committed |
 | `project` | `<root>/.config/agentree-statusline/config.yaml`: committed, for everyone |
 | `user` | `$AGENTREE_STATUSLINE_CONFIG_DIR/config.yaml`, else `$XDG_CONFIG_HOME/agentree-statusline/config.yaml`, else `~/.config/agentree-statusline/config.yaml` |
-| `default` | `plugin/defaults/config.yaml` in the repository, which the plugin carries |
+| `default` | `plugins/agentree-statusline/defaults/config.yaml` in the repository, which the plugin carries |
 
 The project `<root>` is found by walking up from the session's root, where the session started or `/cd` took it, to the first directory holding either project file.
 The walk stops at a `.git`, at `$HOME` and at `/`.
@@ -178,7 +178,7 @@ The plugin reads the files at each load (a session's start or a `/reload-plugins
 Each read writes what each file gave and every warning to `agentree-statusline.log` in the state directory, one line each, and a read that changes the options writes them too, each with its layer.
 A file with a warning also gets one notice line in the transcript, `agentree-statusline: config <path>: …`, once per change to the file.
 
-Under the files the plugin has one layer of its own, `plugin`: `SETTINGS` in `plugin/hooks/config.ts`, for a setting it draws with that is not the default and that no file gives.
+Under the files the plugin has one layer of its own, `plugin`: `SETTINGS` in `plugins/agentree-statusline/hooks/config.ts`, for a setting it draws with that is not the default and that no file gives.
 It is empty: a person's own settings go in their user file.
 The plugin's log names it.
 

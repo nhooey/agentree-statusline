@@ -14,7 +14,7 @@
 # are not here.
 #
 # Last, once the suites are done, `generated` reruns every generator of
-# committed files (the plugin's under plugin/tools/) and
+# committed files (the plugin's under plugins/agentree-statusline/scripts/) and
 # fails if `git status` then shows any changed or untracked file: a
 # generator's output left uncommitted, which GitHub's run would miss.  It
 # runs alone because it rewrites the suites' inputs, and it fails on
@@ -55,15 +55,15 @@ trap 'rm -rf "$work"' EXIT
 
 # name | directory under ROOT | command.  In the order the table prints.
 SUITES='
-usage-dev|.|python3 tests/usage-dev.py
-exports|.|node plugin/tools/check-exports.ts
-node|plugin|node --test test/*.test.ts
-typecheck|plugin|npm run -s typecheck
-typecheck-plugin|plugin|npm run -s typecheck:plugin
-plugin-test|plugin|npm run -s test:plugin
-plugin-validate|plugin|claude plugin validate .
-terminal-width-test|terminal-width|claude plugin test .
-terminal-width-validate|terminal-width|claude plugin validate .
+usage-dev|.|python3 tests/test_usage_dev.py
+exports|.|node plugins/agentree-statusline/scripts/check-exports.ts
+node|plugins/agentree-statusline|node --test tests/unit/*.test.ts
+typecheck|plugins/agentree-statusline|npm run -s typecheck
+typecheck-plugin|plugins/agentree-statusline|npm run -s typecheck:plugin
+plugin-test|plugins/agentree-statusline|npm run -s test:plugin
+plugin-validate|plugins/agentree-statusline|claude plugin validate .
+terminal-width-test|plugins/terminal-width|claude plugin test .
+terminal-width-validate|plugins/terminal-width|claude plugin validate .
 '
 
 now() {
@@ -111,12 +111,12 @@ if wanted generated "$@"; then
     cd "$ROOT" || exit 1
     start=$(now)
     {
-      node plugin/tools/gen-option-docs.ts &&
-        node plugin/tools/gen-config-cases.ts >/dev/null &&
-        node plugin/tools/gen-fold-saves.ts >/dev/null &&
-        node plugin/tools/gen-grid-cases.ts >/dev/null &&
-        node plugin/tools/gen-row-cases.ts >/dev/null &&
-        node plugin/tools/gen-plugin-fixtures.ts >/dev/null &&
+      node plugins/agentree-statusline/scripts/gen-option-docs.ts &&
+        node plugins/agentree-statusline/scripts/gen-config-cases.ts >/dev/null &&
+        node plugins/agentree-statusline/scripts/gen-fold-saves.ts >/dev/null &&
+        node plugins/agentree-statusline/scripts/gen-grid-cases.ts >/dev/null &&
+        node plugins/agentree-statusline/scripts/gen-row-cases.ts >/dev/null &&
+        node plugins/agentree-statusline/scripts/gen-plugin-fixtures.ts >/dev/null &&
         dirty="$(git status --porcelain --untracked-files=all)" &&
         if [ -n "$dirty" ]; then
           echo "$dirty"

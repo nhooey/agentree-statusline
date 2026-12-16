@@ -4,7 +4,7 @@ The reference for everything the program draws: the rows above the prompt and un
 Each section opens with a real render, then says what every cell is.
 The [legend](../README.md#legend) in the README names every glyph.
 
-The plugin, `agentree-statusline` in [`plugin/`](../plugin/README.md), draws inside Claude Code's own screen: the band's tree of threads above the prompt, the 💳 row under the footer line, the receipt and the turn's tags.
+The plugin, `agentree-statusline` in [`plugin/`](../plugins/agentree-statusline/README.md), draws inside Claude Code's own screen: the band's tree of threads above the prompt, the 💳 row under the footer line, the receipt and the turn's tags.
 The subagent rows, one per subagent, hang in the band's tree, drawn by `agent_row.ts`.
 Every row of all of them has the same columns in the same order, so a figure stands on the same screen column wherever it is drawn.
 Claude Code's own agent panel draws its rows itself.
@@ -69,7 +69,7 @@ The fixture's transcript writes no lines and reports no ETA, so 💾 and ⛳ are
 ### The rows
 
 Each row is one scope: its label says which, and its figures count that scope alone.
-Where each is drawn and when are the option `rows` in the [configuration files](options.md#configuration-files), a `place`, a `live` and a `transcript` for each row ([plugin/README.md](../plugin/README.md#configuration)); as the plugin ships:
+Where each is drawn and when are the option `rows` in the [configuration files](options.md#configuration-files), a `place`, a `live` and a `transcript` for each row ([plugins/agentree-statusline/README.md](../plugins/agentree-statusline/README.md#configuration)); as the plugin ships:
 
 | Row | Scope | Place | Drawn |
 |---|---|---|---|
@@ -522,7 +522,7 @@ A blank row stands above the receipt, one before its tag line and one after it.
 
 Claude Code writes a turn's records to the transcript only after its Stop hooks have run, so the plugin waits for them: it reads the transcript every half second until the turn that just ended is billed and two reads agree on it, for up to 30 seconds; a task notification written after it, as a turn of its own, does not hold it back.
 Until then the closing line is one blank row.
-A turn whose records never land leaves it blank and says why in the plugin's log ([plugin/README.md](../plugin/README.md#its-log)).
+A turn whose records never land leaves it blank and says why in the plugin's log ([plugins/agentree-statusline/README.md](../plugins/agentree-statusline/README.md#its-log)).
 Each turn is stamped once.
 
 Some turns end with no closing line, and their receipt is drawn under the turn's answer instead, its last block of text, the same rows in the same place.
@@ -564,7 +564,7 @@ The start line again, with `--hide '*.plan.five_hour'` added:
 ### A subagent's run
 
 Each run a subagent finishes gets a receipt of its own: one dim row on the receipt's grid, drawn under Claude Code's task notification of that run, while `rows.agent-run.transcript` is `true`, as it ships ([What a file holds](options.md#what-a-file-holds)).
-The run of `tests/fixtures/transcripts/subagent/01-mixed/subagents/agent-d1.jsonl`, its whole file one run of 754 seconds, with the plan reading and calibration that `drawAgentRun` in `plugin/tools/gen-row-cases.ts` gives the `agent_run` row cases, drawn with `agentRunRow` and `agentRunLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the row cases draw these figures at other widths, with no inset):
+The run of `tests/fixtures/transcripts/subagent/01-mixed/subagents/agent-d1.jsonl`, its whole file one run of 754 seconds, with the plan reading and calibration that `drawAgentRun` in `plugins/agentree-statusline/scripts/gen-row-cases.ts` gives the `agent_run` row cases, drawn with `agentRunRow` and `agentRunLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the row cases draw these figures at other widths, with no inset):
 
 ```
   🔍 🏁 Explore                            💰 0.1                 🧩 ▴ 14k ▾800   🎯93٪  ⌛ 13m         🤖⠦⠀ 🔧⠆⠀ 🚦⠦⠀  🔋  .36٪  🪫  .036٪
@@ -603,7 +603,7 @@ An agent with no run filed, a shell's most often, is not logged.
 ### A typed `/compact`
 
 A `/compact` you type gets a row of its own: one dim row on the receipt's grid, at the turn scope, on the receipt of the next turn, after that turn's own rows and before its blank row and 🔺🔖 tag line, while `rows.compact.transcript` is `true`, as it ships ([What a file holds](options.md#what-a-file-holds)).
-A compaction that read 366k tokens, wrote a summary of about 4k and took 12 seconds, the figures the row's test in `plugin/test/receipt_compact.test.ts` gives, drawn with `compactRow` and `rowLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the test draws them at 150 columns, unpadded):
+A compaction that read 366k tokens, wrote a summary of about 4k and took 12 seconds, the figures the row's test in `plugins/agentree-statusline/tests/unit/receipt_compact.test.ts` gives, drawn with `compactRow` and `rowLines` at 160 columns, 2 in and 5 short of the edge, in the `iterm-tmux` profile, which pads each mark with a blank (the test draws them at 150 columns, unpadded):
 
 ```
   🤏 🏁 /compact (manual)                  💰~0.3                 🧩 ▴ 37k ▾  4k         ⌛ 12s
@@ -622,7 +622,7 @@ The row adds nothing to the receipt's other figures.
 🎤 bills the turn alone: the fold keeps a typed `/compact` as a compaction turn of its own, and 🎤 bills the last turn that is no compaction.
 🎮, and 🧵 where it is stamped, count that compaction turn once, as they count every turn, so the row is the part of them the compaction makes up.
 
-- **Filing.** A `/compact` raises no `turn.complete` of its own, so it is filed on a refresh: for each `/compact (manual)` turn the fold shows (`fileCompacts` in `plugin/hooks/register.tsx`), the refresh reads the transcript's last 4 MiB for the boundary and the `/compact`'s own record after it, `<command-name>/compact`, that Claude Code writes just after the boundary, its summary and a caveat (`compactCommand`).
+- **Filing.** A `/compact` raises no `turn.complete` of its own, so it is filed on a refresh: for each `/compact (manual)` turn the fold shows (`fileCompacts` in `plugins/agentree-statusline/hooks/register.tsx`), the refresh reads the transcript's last 4 MiB for the boundary and the `/compact`'s own record after it, `<command-name>/compact`, that Claude Code writes just after the boundary, its summary and a caveat (`compactCommand`).
   It files the compaction's figures under the session id, after any filed before, by the boundary's timestamp.
   Every change to what is filed, a filing, a receipt's taking or a session start's pruning, goes one after another, so none is lost.
   An entry that is not a whole `/compact` is logged once and dropped, so it never reaches a receipt.
@@ -750,7 +750,7 @@ The two are matched by time: a send adds one, a delivery takes one away, and the
 A peer `handback` is a report home and is not counted, and nor is a message typed into the agent's pane, which leaves nothing on the sending side, so 📨 can read lower than Claude Code's count.
 A killed or failed agent's inbox is dropped.
 Files last written before the earliest agent in the task list started are not read.
-Each file's sends and deliveries are saved per session in `claude-inbox-fold-<digest>/` in private state, as `plugin/src/state_spec.ts`'s `inbox-fold` row names it, so a tick reads only what each file had appended since the last; a file rewritten in place is read afresh.
+Each file's sends and deliveries are saved per session in `claude-inbox-fold-<digest>/` in private state, as `plugins/agentree-statusline/src/state_spec.ts`'s `inbox-fold` row names it, so a tick reads only what each file had appended since the last; a file rewritten in place is read afresh.
 
 ### Nesting
 
@@ -839,7 +839,7 @@ A task with no transcript — a shell or a remote agent — shows only its name,
 ## Messages from agents
 
 Claude Code folds a message another agent sent into one dim row naming its sender, `› Message from @general-purpose (ctrl+o to expand)`: for a subagent with no name of its own that is only its type, so two agents of one type read alike.
-The plugin draws the row as 📨, the sending agent's task, as its Agent call described it, and the message's first line, cut with `…` to end where the plugin's rows end, `right-edge` short of the edge (`messageSpans` in `plugin/src/agent_message.ts`, at 100 columns and `right-edge` 5):
+The plugin draws the row as 📨, the sending agent's task, as its Agent call described it, and the message's first line, cut with `…` to end where the plugin's rows end, `right-edge` short of the edge (`messageSpans` in `plugins/agentree-statusline/src/agent_message.ts`, at 100 columns and `right-edge` 5):
 
 ```
 › 📨 Reclaim the right-edge columns: The right edge is now a setting in both ports, and the …
@@ -870,7 +870,7 @@ The exceptions are 🎯 (below) and the credits' figures on 💳, which are ambe
 
 **Brightness is the unit.**
 A figure written with a unit takes its shade from that unit, in levels of its own hue, so 841k and 8.4M, or 3h and 3d, do not look alike in the same four columns.
-Two tables in `plugin/src/spec.ts` and one rule decide it (`grade` in `plugin/src/formatting.ts`).
+Two tables in `plugins/agentree-statusline/src/spec.ts` and one rule decide it (`grade` in `plugins/agentree-statusline/src/formatting.ts`).
 
 A *scale* lists a kind of figure's units in order of size, smallest first.
 Units in one step share a position.
@@ -905,7 +905,7 @@ Every ramp is the hue faint, the hue, and a lighter shade of the hue:
 
 In the 256 set a lighter shade is one of the 80 round-trip entries (see [Under tmux](#under-tmux)) of the same hue.
 The pinks' one lighter entry is ⛳'s own colour, which ▾ and 🧠 take as their lighter shade, so ▴ and ▾ shade alike at one unit; ⛳ has nothing lighter, so its ramp collapses to two levels there.
-`plugin/test/spec.test.ts` refuses a ramp that names a colour the palette lacks, or whose levels, once collapsed, do not each draw lighter than the one below in every mode.
+`plugins/agentree-statusline/tests/unit/spec.test.ts` refuses a ramp that names a colour the palette lacks, or whose levels, once collapsed, do not each draw lighter than the one below in every mode.
 
 **The rule.** The scale's most intense unit takes the ramp's top level.
 Each unit below it takes the next level down, and the units below the bottom level share it.
@@ -934,7 +934,7 @@ Claude Code draws in 256 colours whenever `TMUX` is set, even in a terminal that
 It turns each colour into a palette index by rounding, and the terminal draws that index from the xterm palette, whose steps are not the ones the rounding assumes.
 So most colours come back a little off under tmux, and two near colours can come back as one.
 
-So each default colour has two values in `plugin/src/spec.ts`, a 256 value under its name and a true value in `TRUE_COLOURS`:
+So each default colour has two values in `plugins/agentree-statusline/src/spec.ts`, a 256 value under its name and a true value in `TRUE_COLOURS`:
 
 - **The 256 set** is drawn whenever Claude Code draws 256 colours or fewer, and wherever that is in doubt: tmux without `CLAUDE_CODE_TMUX_TRUECOLOR`, a terminal it does not know, no `TERM` at all.
   Every 256 value is one of the 80 palette entries that come back as themselves: a cube colour whose channels are all 0, 175, 215 or 255, black, white, or a grey from 8 to 178 in steps of 10.
@@ -942,8 +942,8 @@ So each default colour has two values in `plugin/src/spec.ts`, a 256 value under
 - **The true set** is softer colours, drawn only where Claude Code itself draws true colour.
   Both ports work its level out with its own rules, from the variables it reads (`COLORTERM`, `TERM`, `TERM_PROGRAM`, `FORCE_COLOR`, `NO_COLOR`, `TMUX`, `CLAUDE_CODE_TMUX_TRUECOLOR`); a wrong guess errs to the 256 set, which draws right in true colour too.
 
-`plugin/test/spec.test.ts` refuses a 256 value that is not one of the 80 entries and names the nearest, and holds a figure that is drawn dim, in either set, to a floor of faint contrast.
-`tools/palette-review.py` draws both sets side by side, with the rows at each level, for a review by eye.
+`plugins/agentree-statusline/tests/unit/spec.test.ts` refuses a 256 value that is not one of the 80 entries and names the nearest, and holds a figure that is drawn dim, in either set, to a floor of faint contrast.
+`scripts/palette-review.py` draws both sets side by side, with the rows at each level, for a review by eye.
 A test in each port checks that under tmux's limited mode, and with the level in doubt, every colour drawn is one of the 80 entries.
 
 To have Claude Code draw true colour under tmux, set `CLAUDE_CODE_TMUX_TRUECOLOR=1`, and make sure tmux passes RGB colour through to the terminal.

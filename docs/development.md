@@ -1,28 +1,28 @@
 # Development
 
-The project is one Claude Code plugin, `agentree-statusline`, in TypeScript under `plugin/`; [its README](../plugin/README.md) says how it is loaded and how its hooks reach Claude Code.
-Node 23.6 or later runs its sources directly, with no build, for the tests and the tools.
-The only Python is under `tools/`: `usage-dev.py`, the dev shell's command tool, and two review scripts; nothing builds or tests the plugin with them.
+The project is one Claude Code plugin, `agentree-statusline`, in TypeScript under `plugins/agentree-statusline/`; [its README](../plugins/agentree-statusline/README.md) says how it is loaded and how its hooks reach Claude Code.
+Node 23.6 or later runs its sources directly, with no build, for the tests and the scripts.
+The only Python is under `scripts/`: `usage-dev.py`, the dev shell's command tool, and two review scripts; nothing builds or tests the plugin with them.
 
 ## How the code is laid out
 
 ```
-plugin/
+plugins/agentree-statusline/
   hooks/          the plugin's hooks: register.tsx, and what reads files,
                   the transcript, the usage source and the configuration
                   through the engine's `$`
   src/            the pure modules the hooks import, and their *_node.ts
-                  readers for the tests and tools
+                  readers for the tests and scripts
   defaults/       config.yaml, every option's default
-  test/           node --test suites, against tests/fixtures
-  plugin-tests/   the hooks' own suites, run in the engine (npm run
+  tests/unit/     node --test suites, against tests/fixtures
+  tests/integration/ the hooks' own suites, run in the engine (npm run
                   test:plugin)
-  tools/          the generators of committed cases and of
+  scripts/        the generators of committed cases and of
                   docs/options.md's option table, and drawing and timing
-                  tools
-tools/            usage-dev.py, diff-grid-fixtures.py, palette-review.py,
-                  stress-suites.sh
-tests/            all.sh, usage-dev.py, probe-advance.sh, the committed
+                  scripts
+scripts/          usage-dev.py, diff-grid-fixtures.py, palette-review.py,
+                  stress-suites.sh, check-tests.sh, link-node-modules.sh
+tests/            all.sh, test_usage_dev.py, probe-advance.sh, the committed
                   fixtures
 ```
 
@@ -38,7 +38,7 @@ tests/            all.sh, usage-dev.py, probe-advance.sh, the committed
 | `config.ts` | The configuration files: the walk, the strict defaults file, the merge and its warnings. See [Options](options.md#configuration-files). |
 | `yaml.ts` | The YAML the configuration files are written in: a reader of the part of YAML 1.2 they need, by the core schema, refusing the rest at its line and column, and `yamlFlow`, which writes a value in flow style for the warnings. |
 | `formatting.ts`, `spans.ts` | The `S_*` glyph forms and widths, the fixed-width number formats, the dim and tier rules, and `Span`, a run of text with a colour named by its `F_*` constant, joined into escape codes once, where a line is drawn. |
-| `state.ts` | Each file the plugin keeps in the state directory, named from `plugin/src/state_spec.ts`. |
+| `state.ts` | Each file the plugin keeps in the state directory, named from `plugins/agentree-statusline/src/state_spec.ts`. |
 | `exact.ts` | The helpers whose bytes land in a file, a hash or a fixture, each named for the form it makes: `stableJson` and `parseJson`, `floatRepr`, `fixed` and `intText`, `UNICODE_SPACE`, the code-point string helpers, `joinPath`. |
 
 The comments in the code are dense on purpose.
@@ -57,7 +57,7 @@ These hold across the plugin.
   An absent metric, token category or quota window stays absent and renders blank or `?`.
   It is never printed as `0`.
 - **Display switches are a value.**
-  The terminal profile, the mark spacing and the subscript switch are one immutable `Settings` (`plugin/src/formatting.ts`), built once where a row is drawn and passed to everything that measures.
+  The terminal profile, the mark spacing and the subscript switch are one immutable `Settings` (`plugins/agentree-statusline/src/formatting.ts`), built once where a row is drawn and passed to everything that measures.
 - **Quota buckets keep their shape.**
   A reading is a set of named buckets, each with its own windows.
   A bucket that is not the default one is not squeezed into the 5-hour/weekly pair; it keeps its identity through the cache, diagnostics and the generic account output.
@@ -68,13 +68,13 @@ These hold across the plugin.
 
 | change | where | then |
 |---|---|---|
-| A cell on the plugin's rows or its receipt | `plugin/src/cells.ts`, and the row builders in `plugin/src/band.ts` and `plugin/src/receipt.ts` | Regenerate the row cases (`usage-dev row-cases`) and read the diff; `usage-dev figures` draws a figures document to look at; update [Layout](layout.md). |
-| A subagent row's state, label or cells | `plugin/src/agent_row.ts`, and the cell itself in `plugin/src/cells.ts` | Regenerate the row cases and read the diff. |
-| A glyph, colour, width or cut | Its constant in `plugin/src/spec.ts`; a colour's true value in its `TRUE_COLOURS` | The node suite's `spec.test.ts` holds the colours to the palette. For a glyph, follow [Glyphs and terminals](glyphs-and-terminals.md) and run `usage-dev probe-advance` in a real terminal. For a colour, pick a palette entry; see [Under tmux](layout.md#under-tmux). |
-| An option | Its record in `plugin/src/options_spec.ts`, its field in `Options` there and its default in `plugin/defaults/config.yaml`, then `usage-dev option-docs`; read it from `Options` | Regenerate the configuration cases (`usage-dev fixtures`) and read the diff; update [Options](options.md). |
-| Claude accounting (prices, turns, agents) | `plugin/src/claude_records.ts`; window shares and calibration in `plugin/src/claude_calib.ts` | The node suite; update [Accounting](accounting.md). |
-| A saved fold's text | `plugin/src/main_fold.ts`, `agent_fold.ts` or `inbox_fold.ts`, and its format in `plugin/src/state_spec.ts` | Run `usage-dev fixtures`; `node plugin/tools/gen-fold-saves.ts --show PATH` prints a fixture's saves, to read the change by running it before and after. |
-| A usage source | `plugin/src/sources.ts`, and `validateSource` for its spec | `plugin/test/sources.test.ts`; update [Usage sources](usage-sources.md). |
+| A cell on the plugin's rows or its receipt | `plugins/agentree-statusline/src/cells.ts`, and the row builders in `plugins/agentree-statusline/src/band.ts` and `plugins/agentree-statusline/src/receipt.ts` | Regenerate the row cases (`usage-dev row-cases`) and read the diff; `usage-dev figures` draws a figures document to look at; update [Layout](layout.md). |
+| A subagent row's state, label or cells | `plugins/agentree-statusline/src/agent_row.ts`, and the cell itself in `plugins/agentree-statusline/src/cells.ts` | Regenerate the row cases and read the diff. |
+| A glyph, colour, width or cut | Its constant in `plugins/agentree-statusline/src/spec.ts`; a colour's true value in its `TRUE_COLOURS` | The node suite's `spec.test.ts` holds the colours to the palette. For a glyph, follow [Glyphs and terminals](glyphs-and-terminals.md) and run `usage-dev probe-advance` in a real terminal. For a colour, pick a palette entry; see [Under tmux](layout.md#under-tmux). |
+| An option | Its record in `plugins/agentree-statusline/src/options_spec.ts`, its field in `Options` there and its default in `plugins/agentree-statusline/defaults/config.yaml`, then `usage-dev option-docs`; read it from `Options` | Regenerate the configuration cases (`usage-dev fixtures`) and read the diff; update [Options](options.md). |
+| Claude accounting (prices, turns, agents) | `plugins/agentree-statusline/src/claude_records.ts`; window shares and calibration in `plugins/agentree-statusline/src/claude_calib.ts` | The node suite; update [Accounting](accounting.md). |
+| A saved fold's text | `plugins/agentree-statusline/src/main_fold.ts`, `agent_fold.ts` or `inbox_fold.ts`, and its format in `plugins/agentree-statusline/src/state_spec.ts` | Run `usage-dev fixtures`; `node plugins/agentree-statusline/scripts/gen-fold-saves.ts --show PATH` prints a fixture's saves, to read the change by running it before and after. |
+| A usage source | `plugins/agentree-statusline/src/sources.ts`, and `validateSource` for its spec | `plugins/agentree-statusline/tests/unit/sources.test.ts`; update [Usage sources](usage-sources.md). |
 
 ## Verifying a change
 
@@ -97,7 +97,7 @@ Glyph widths cannot be checked in CI: they depend on the terminal drawing them.
 ## Style
 
 - Prefer pure functions over immutable records and prepared snapshots.
-- Name glyphs as `E_*` constants in `plugin/src/spec.ts` and use the constant.
+- Name glyphs as `E_*` constants in `plugins/agentree-statusline/src/spec.ts` and use the constant.
   The probe finds glyphs by that prefix; a literal elsewhere is invisible to it.
 - A fixed-width field carries a unit (`1.2k`, `4.5M`, `1.5h`), never more digits.
   See [Layout](layout.md).
@@ -136,19 +136,19 @@ Intentions, not designs:
    `tests/probe-advance.sh` is its seed.
 3. A terminal output filter in the same repository, so a program need not carry per-terminal width knowledge itself.
 
-Until (3) exists, the width tables, terminal profiles and glyph rules stay in `plugin/src/spec.ts`.
+Until (3) exists, the width tables, terminal profiles and glyph rules stay in `plugins/agentree-statusline/src/spec.ts`.
 They are the first thing to move out when it does.
 
-`plugin/src/spec.ts` is where the glyphs, colours, widths and cuts are written, each beside the comment that explains it, and `plugin/test/spec.test.ts` holds the colours to what a terminal draws.
-What is computed from the constants, the `S_*` forms and the widths, is in `plugin/src/formatting.ts`.
+`plugins/agentree-statusline/src/spec.ts` is where the glyphs, colours, widths and cuts are written, each beside the comment that explains it, and `plugins/agentree-statusline/tests/unit/spec.test.ts` holds the colours to what a terminal draws.
+What is computed from the constants, the `S_*` forms and the widths, is in `plugins/agentree-statusline/src/formatting.ts`.
 
-`plugin/src/options_spec.ts` holds every option's record, its type and its documentation; `usage-dev option-docs` (`plugin/tools/gen-option-docs.ts`) writes the option table of [Options](options.md) from it, and the `generated` suite fails while the table is out of date.
+`plugins/agentree-statusline/src/options_spec.ts` holds every option's record, its type and its documentation; `usage-dev option-docs` (`plugins/agentree-statusline/scripts/gen-option-docs.ts`) writes the option table of [Options](options.md) from it, and the `generated` suite fails while the table is out of date.
 
-`plugin/src/state_spec.ts` names each file the plugin keeps in the state directory, with the format number its name is keyed by, which `statePath` (`plugin/src/state.ts`) builds.
+`plugins/agentree-statusline/src/state_spec.ts` names each file the plugin keeps in the state directory, with the format number its name is keyed by, which `statePath` (`plugins/agentree-statusline/src/state.ts`) builds.
 Bump a kind's format when what is written in it changes.
 
-`plugin/tools/layout-mockup.ts` draws the [layout](layout.md) inside a mocked Claude Code screen: `usage-dev mockup --cols 150`.
-It uses the plugin's cell renderers on made-up figures and lays them out with the grid, `plugin/src/grid.ts`; it reads nothing but the terminal.
+`plugins/agentree-statusline/scripts/layout-mockup.ts` draws the [layout](layout.md) inside a mocked Claude Code screen: `usage-dev mockup --cols 150`.
+It uses the plugin's cell renderers on made-up figures and lays them out with the grid, `plugins/agentree-statusline/src/grid.ts`; it reads nothing but the terminal.
 Its options, `--cols`, `--hide`, `--receipt`, `--phase`, `--labels`, `--grid`, `--agents`, `--part` and `--plain`, are in its `--help`.
 
 ## License

@@ -10,7 +10,7 @@ tests --repeat 20 node   # again, until a round fails
 tests --skip generated   # all but those named
 ```
 
-Last comes `generated`: it reruns every generator of committed files, the plugin's under `plugin/tools/`, and fails if `git status` then shows any changed or untracked file, so a generator's output left uncommitted shows here before GitHub's run would miss it.
+Last comes `generated`: it reruns every generator of committed files, the plugin's under `plugins/agentree-statusline/scripts/`, and fails if `git status` then shows any changed or untracked file, so a generator's output left uncommitted shows here before GitHub's run would miss it.
 It exits with the number of suites that failed and prints the end of each failing one's output.
 `--repeat N` is for a flaky suite: it stops at the first round with a failure and exits with that round's status.
 A flake that comes only under load wants `usage-dev stress --runs 30 --jobs 5 plugin-test node`: that many runs, that many at once, beside a busy loop per CPU (`--burn`), and how many each suite failed.
@@ -24,21 +24,21 @@ They take seconds, use committed fixtures only, and never read your credentials 
 
 | Suite (`tests NAME`) | Command | Checks | Result line |
 |---|---|---|---|
-| `usage-dev` | `python3 tests/usage-dev.py` | `tools/usage-dev.py`'s argument parsing, the steps each command runs, and that every script they name exists | unittest `OK` (20 tests) |
-| `node` | `cd plugin && node --test 'test/*.test.ts'` | the plugin against the committed cases under `tests/fixtures/`: the spec, the configuration and usage-source readers, the formatters and spans, the accounting, the calibration, the folds and their saves, the band's rows and tree, the grid, and the receipt; and each generator under `plugin/tools/` run again in memory | `ℹ fail 0` |
+| `usage-dev` | `python3 tests/test_usage_dev.py` | `scripts/usage-dev.py`'s argument parsing, the steps each command runs, and that every script they name exists | unittest `OK` (20 tests) |
+| `node` | `cd plugin && node --test 'test/*.test.ts'` | the plugin against the committed cases under `tests/fixtures/`: the spec, the configuration and usage-source readers, the formatters and spans, the accounting, the calibration, the folds and their saves, the band's rows and tree, the grid, and the receipt; and each generator under `plugins/agentree-statusline/scripts/` run again in memory | `ℹ fail 0` |
 | `typecheck` | `cd plugin && npm run typecheck` | the plugin's types, with TypeScript and Node's type definitions from the lockfile | no output |
 | `typecheck-plugin` | `cd plugin && npm run typecheck:plugin` | the hooks' types against the engine's, which loading the plugin in Claude Code writes | no output |
-| `plugin-test` | `cd plugin && npm run test:plugin` | the hooks' own suites, `plugin/plugin-tests/`, run in the engine | `N pass` |
+| `plugin-test` | `cd plugin && npm run test:plugin` | the hooks' own suites, `plugins/agentree-statusline/tests/integration/`, run in the engine | `N pass` |
 | `plugin-validate` | `cd plugin && claude plugin validate .` | the plugin's manifest | `Validation passed` |
 
 ## What CI runs
 
 [`.github/workflows/tests.yml`](../.github/workflows/tests.yml) runs on every push and pull request:
 
-- **plugin** — the `node` suite, the type check, `docs/options.md`'s option table against `node plugin/tools/gen-option-docs.ts`, and `usage-dev`.
+- **plugin** — the `node` suite, the type check, `docs/options.md`'s option table against `node plugins/agentree-statusline/scripts/gen-option-docs.ts`, and `usage-dev`.
 - **shell** — `bash -n` and `shellcheck -S warning` over `tests/*.sh`.
 
-`nix flake check` runs `tests/all.sh` too, in a build ([`nix/check-tests.sh`](../nix/check-tests.sh)): every suite but the three that want the `claude` CLI or the types it writes.
+`nix flake check` runs `tests/all.sh` too, in a build ([`scripts/check-tests.sh`](../scripts/check-tests.sh)): every suite but the three that want the `claude` CLI or the types it writes.
 
 ## Checks that stay manual
 
@@ -61,6 +61,6 @@ git diff tests/fixtures/
 ```
 
 Accept the new cases only if every line that moved is one you meant to move, and commit them with the change: the diff is the review.
-A change to a saved fold's text goes with a new format in `plugin/src/state_spec.ts` and `usage-dev fixtures`; a change to an option, with `usage-dev fixtures` too, which writes the configuration cases.
+A change to a saved fold's text goes with a new format in `plugins/agentree-statusline/src/state_spec.ts` and `usage-dev fixtures`; a change to an option, with `usage-dev fixtures` too, which writes the configuration cases.
 
 [tests/README.md](../tests/README.md) covers each fixture family, which writes it, what the pinned environment holds still, and what each case is for.
