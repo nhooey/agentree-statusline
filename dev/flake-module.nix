@@ -33,82 +33,118 @@
       markdownSentencePerLinePkg = inputs.document-skills.packages.${system}.markdown-sentence-per-line;
     in
     {
-      devshells.default = {
-        name = "agentree-statusline";
-        motd = ''
-          {bold}{14}📊 Entering the agentree-statusline dev shell{reset}
-          Run {bold}menu{reset} to list available commands.
-        '';
-        packages = [
-          nodejs
-          pkgs.babashka
-          pkgs.git
-          # For the scripts under scripts/: usage-dev and the fixture and
-          # palette reviews.
-          pkgs.python3
-          plansPkg
-          markdownSentencePerLinePkg
-        ];
-        env = [
-          {
-            name = "PLUGIN_NODE_MODULES";
-            value = "${pluginNodeModules}/node_modules";
-          }
-        ];
-        devshell.startup.link-node-modules.text = builtins.readFile ../scripts/link-node-modules.sh;
-        # One tool, scripts/usage-dev.py, holds the repository's commands
-        # (`usage-dev --list`); the menu adds the two run most.
-        commands = [
-          # check
-          {
-            category = "check";
-            name = "check";
-            help = "run nix flake check";
-            command = "nix flake check";
-          }
-          {
-            category = "check";
-            name = "fmt";
-            help = "format the repository with treefmt";
-            command = "nix fmt";
-          }
+      devshells = {
+        default = {
+          name = "agentree-statusline";
+          motd = ''
+            {bold}{14}📊 Entering the agentree-statusline dev shell{reset}
+            Run {bold}menu{reset} to list available commands.
+          '';
+          packages = [
+            nodejs
+            pkgs.babashka
+            pkgs.git
+            # For the scripts under scripts/: usage-dev and the fixture and
+            # palette reviews.
+            pkgs.python3
+            plansPkg
+            markdownSentencePerLinePkg
+          ];
+          env = [
+            {
+              name = "PLUGIN_NODE_MODULES";
+              value = "${pluginNodeModules}/node_modules";
+            }
+          ];
+          devshell.startup.link-node-modules.text = builtins.readFile ../scripts/link-node-modules.sh;
+          # One tool, scripts/usage-dev.py, holds the repository's commands
+          # (`usage-dev --list`); the menu adds the two run most.
+          commands = [
+            # check
+            {
+              category = "check";
+              name = "check";
+              help = "run nix flake check";
+              command = "nix flake check";
+            }
+            {
+              category = "check";
+              name = "fmt";
+              help = "format the repository with treefmt";
+              command = "nix fmt";
+            }
 
-          # dev
-          {
-            category = "dev";
-            name = "plugin-build";
-            help = "build the plugin a `--plugin-dir result-plugin` session loads, then /reload-plugins there; new files need `git add` first";
-            command = ''nix build "$PRJ_ROOT#plugin" --out-link "$PRJ_ROOT/result-plugin"'';
-          }
-          {
-            category = "dev";
-            name = "usage-dev";
-            help = "test, generate, draw and update: usage-dev --list names each command";
-            command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" "$@"'';
-          }
+            # dev
+            {
+              category = "dev";
+              name = "plugin-build";
+              help = "build the plugin a `--plugin-dir result-plugin` session loads, then /reload-plugins there; new files need `git add` first";
+              command = ''nix build "$PRJ_ROOT#plugin" --out-link "$PRJ_ROOT/result-plugin"'';
+            }
+            {
+              category = "dev";
+              name = "usage-dev";
+              help = "test, generate, draw and update: usage-dev --list names each command";
+              command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" "$@"'';
+            }
 
-          # nix
-          {
-            category = "nix";
-            name = "update-flake";
-            help = "update flake.lock and dev/flake.lock";
-            command = ''nix flake update --flake "$PRJ_ROOT" && nix flake update --flake "$PRJ_ROOT/dev"'';
-          }
+            # nix
+            {
+              category = "nix";
+              name = "update-flake";
+              help = "update flake.lock and dev/flake.lock";
+              command = ''nix flake update --flake "$PRJ_ROOT" && nix flake update --flake "$PRJ_ROOT/dev"'';
+            }
 
-          # test
-          {
-            category = "test";
-            name = "tests";
-            help = "run every suite, or the ones named; --repeat N to catch a flake (usage-dev test)";
-            command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" test "$@"'';
-          }
-          {
-            category = "test";
-            name = "typecheck";
-            help = "type-check the plugin (usage-dev typecheck)";
-            command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" typecheck "$@"'';
-          }
-        ];
+            # test
+            {
+              category = "test";
+              name = "tests";
+              help = "run every suite, or the ones named; --repeat N to catch a flake (usage-dev test)";
+              command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" test "$@"'';
+            }
+            {
+              category = "test";
+              name = "typecheck";
+              help = "type-check the plugin (usage-dev typecheck)";
+              command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" typecheck "$@"'';
+            }
+          ];
+        };
+
+        # Opt-in structural analysis shell kept separate from devshells.default
+        # so routine direnv activation stays lean.
+        analysis = {
+          name = "agentree-statusline-analysis";
+          motd = "agentree-statusline-analysis — run 'menu' to list commands.";
+          packages = [
+            pkgs.cargo
+            pkgs.rustc
+          ];
+          commands = [
+            # analysis
+            {
+              category = "analysis";
+              help = "Search code structurally by AST pattern";
+              package = pkgs.ast-grep;
+            }
+            {
+              category = "analysis";
+              help = "Detect unused Cargo dependencies";
+              package = pkgs.cargo-machete;
+            }
+            {
+              category = "analysis";
+              help = "Inspect Rust module trees and dependency graphs";
+              package = pkgs.cargo-modules;
+            }
+            {
+              category = "analysis";
+              help = "Explore Nix derivation and runtime closures";
+              package = pkgs.nix-tree;
+            }
+          ];
+        };
       };
 
       checks = {
