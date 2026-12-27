@@ -15,6 +15,8 @@ needs:
 
 # Refactor: typed lifecycles, one transition each, plain TypeScript
 
+Replace positional tuples, ad-hoc single flights, and Python-style untyped accessors in `plugin/` with typed records, pure state-machine transitions, and split modules.
+
 ## Observed state
 
 Several refactor slices (subagent status, parked folds, main turn lifecycle, thread mode, ETA reading, ETA linger, band boundaries, dead exports, `register.tsx` split, and receipt stamping) are already merged on `master`.
@@ -27,3 +29,11 @@ Remaining areas in `plugin/` still use positional tuples, boolean combinations, 
 - `py.ts` holds only byte-defining helpers under descriptive names; records are decoded once at the edge into typed shapes, and `pyGet`, `pyOr`, `pyTruthy`, and `pyDig` are gone.
 - `claude_records.ts` is split along its section seams so no module except `spec.ts` exceeds roughly 900 lines.
 - Every behaviour-preserving step keeps `tests` (including `generated` tree cleanliness) and `typecheck` passing with fixtures and goldens unchanged.
+
+### Check
+
+- `tests`, `typecheck`, and `nix flake check` pass with fixtures and goldens unchanged after every child leaf lands.
+
+## Scope boundaries
+
+- **Non-Goals:** changing user-visible statusline formatting, option semantics, or row placement.
