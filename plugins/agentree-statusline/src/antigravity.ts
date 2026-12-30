@@ -18,6 +18,8 @@ import {
 } from "./band.ts";
 import { resourceGateLine } from "./resource_gate.ts";
 import type { ResourceGateSnapshot } from "./resource_gate.ts";
+import { agentRunsLines } from "./agent_runs.ts";
+import type { AgentRunSnapshot } from "./agent_runs.ts";
 import type { Phase } from "./band.ts";
 import type { TreeAgents } from "./band_tree.ts";
 import type { Live, Options, Place } from "./options_spec.ts";
@@ -47,6 +49,7 @@ type AntigravityRenderInputs = {
   readonly calib?: Calib | null;
   readonly plain?: boolean;
   readonly resourceGate?: ResourceGateSnapshot | null;
+  readonly agentRuns?: readonly AgentRunSnapshot[];
 };
 
 /** Build the complete FiguresDoc (including `agents: TreeAgents`) for Antigravity. */
@@ -215,12 +218,26 @@ export function renderAntigravityBand(inp: AntigravityRenderInputs): string {
     return row.length > 0 ? [row] : [];
   };
 
+  const runsFor = (place: Place): readonly Span[][] => {
+    if (rowsCfg.account.place !== place || !inp.agentRuns?.length) return [];
+    return agentRunsLines(
+      st,
+      inp.agentRuns,
+      inp.nowEpoch * 1000,
+      hide,
+      cols,
+      0,
+    );
+  };
+
   const allLines: readonly Span[][] = [
     ...accountFor("above"),
     ...gateFor("above"),
+    ...runsFor("above"),
     ...bandFor("above"),
     ...accountFor("footer"),
     ...gateFor("footer"),
+    ...runsFor("footer"),
     ...bandFor("footer"),
   ];
 

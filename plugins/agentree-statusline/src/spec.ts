@@ -967,6 +967,10 @@ export const E_GATE_MEM = "📊";            // U+1F4CA — macOS memory pressur
 export const E_GATE_THERM = "🔥";          // U+1F525 — Apple Silicon thermal state
 export const E_GATE_BLOCK = "⛔";          // U+26D4  — admission blocked reason
 
+// Structured progress sidecar row ($XDG_STATE_HOME/agent-runs/<run-id>.json).
+// One code point, Unicode 6.0, Emoji_Presentation=Yes, inside EAW_WIDE.
+export const E_RUN = "🔄";                 // U+1F504 — active batch run row head
+
 // ════════════════════════════════════════════════════════════════════════════
 // Width tables.
 //

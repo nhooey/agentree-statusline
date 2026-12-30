@@ -11,6 +11,7 @@ import {
   accountHide, accountLine, bandScoped, drawnIn, rootDrawn, treeAgentIds,
 } from '../src/band.ts'
 import { docResourceGate, resourceGateLine } from '../src/resource_gate.ts'
+import { agentRunsLines, docAgentRuns } from '../src/agent_runs.ts'
 import type { BandOpts } from '../src/band.ts'
 import type { Options, Place } from '../src/options_spec.ts'
 import type { Dict } from '../src/py.ts'
@@ -207,8 +208,12 @@ export async function bandNow($: $, isWorking: boolean, place: Place):
   const gate = o.rows.account.place === place
     ? resourceGateLine(st, docResourceGate(fig), nowSec * 1000, null,
       o.hide, cols - (opts.inset ?? 0), opts.indent ?? 0) : []
+  const runs = o.rows.account.place === place
+    ? agentRunsLines(st, docAgentRuns(fig), nowSec * 1000,
+      o.hide, cols - (opts.inset ?? 0), opts.indent ?? 0) : []
   return [...account.length ? [{ scope: 'account', spans: account }] : [],
     ...gate.length ? [{ scope: 'resource-gate', spans: gate }] : [],
+    ...runs.map((spans) => ({ scope: 'agent-runs', spans })),
     ...bandScoped(st, fig, cols, o.hide, opts)]
 }
 
