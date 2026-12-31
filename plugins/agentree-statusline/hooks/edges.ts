@@ -50,6 +50,10 @@ import {
   parseResourceGateStatus, resourceGateStatusPath,
 } from '../src/resource_gate.ts'
 import type { ResourceGateStatus } from '../src/resource_gate.ts'
+import {
+  agentRunsDir, parseAgentRunSidecar,
+} from '../src/agent_runs.ts'
+import type { AgentRunSidecar } from '../src/agent_runs.ts'
 import type { Dict } from '../src/py.ts'
 import { quote } from '../src/yaml.ts'
 import { log } from './log.ts'
@@ -312,11 +316,13 @@ export async function statusDoc($: $, places: Places): Promise<Dict> {
   const spending = await spendingVia($, payload.session_id, doc, tr, turns,
     credits, now)
   const resourceGate = await resourceGateVia($, places)
+  const agentRuns = await agentRunsVia($, places)
   return { ...doc, ...agents ? { agents } : {}, ...github ? { github } : {},
     ...drawn.length ? { credits: { drawn,
       original: o!.credits.original } } : {},
     ...spending ? { spending } : {},
-    ...resourceGate ? { resource_gate: resourceGate } : {} }
+    ...resourceGate ? { resource_gate: resourceGate } : {},
+    ...agentRuns.length ? { agent_runs: agentRuns } : {} }
 }
 
 /** Read-only snapshot of `resource-gate daemon`'s `status.json`, or null
@@ -331,6 +337,33 @@ async function resourceGateVia($: $, places: Places):
   if (path === null) return null
   const raw = await readTextVia($, path).catch(() => null)
   return raw === null ? null : parseResourceGateStatus(raw)
+}
+
+/** Read-only snapshots of structured progress sidecars under
+ * `${XDG_STATE_HOME:-$HOME/.local/state}/agent-runs/*.json`.
+ * Never spawns a subprocess. */
+async function agentRunsVia($: $, places: Places):
+  Promise<readonly AgentRunSidecar[]> {
+  const dir = agentRunsDir({
+    XDG_STATE_HOME: await $.env.get('XDG_STATE_HOME'),
+    HOME: places.home,
+  })
+  if (dir === null) return []
+  const entries = (await listDir($, dir))
+    .slice()
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const runs: AgentRunSidecar[] = []
+  for (const entry of entries) {
+    if (entry.kind !== 'file') continue
+    if (entry.name.startsWith('.') || !entry.name.endsWith('.json')) continue
+    const stem = entry.name.slice(0, -'.json'.length)
+    const raw = await readTextVia($, joinPath(dir, entry.name))
+      .catch(() => null)
+    if (raw === null) continue
+    const parsed = parseAgentRunSidecar(raw, stem)
+    if (parsed !== null) runs.push(parsed)
+  }
+  return runs
 }
 
 // Every change to a session's owed /compacts (receiptCompactsKey), one
