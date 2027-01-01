@@ -943,7 +943,7 @@ So each default colour has two values in `plugins/agentree-statusline/src/spec.t
   Both ports work its level out with its own rules, from the variables it reads (`COLORTERM`, `TERM`, `TERM_PROGRAM`, `FORCE_COLOR`, `NO_COLOR`, `TMUX`, `CLAUDE_CODE_TMUX_TRUECOLOR`); a wrong guess errs to the 256 set, which draws right in true colour too.
 
 `plugins/agentree-statusline/tests/unit/spec.test.ts` refuses a 256 value that is not one of the 80 entries and names the nearest, and holds a figure that is drawn dim, in either set, to a floor of faint contrast.
-`scripts/palette-review.py` draws both sets side by side, with the rows at each level, for a review by eye.
+`scripts/palette-review.ts` draws both sets side by side, with the rows at each level, for a review by eye.
 A test in each port checks that under tmux's limited mode, and with the level in doubt, every colour drawn is one of the 80 entries.
 
 To have Claude Code draw true colour under tmux, set `CLAUDE_CODE_TMUX_TRUECOLOR=1`, and make sure tmux passes RGB colour through to the terminal.

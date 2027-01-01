@@ -21,7 +21,6 @@ chmod -R u+w source
 export HOME="$PWD/home"
 mkdir "$HOME"
 cd source
-export PYTHONDONTWRITEBYTECODE=1
 git init -q
 git add --all
 git -c user.name=check -c user.email=check@localhost commit -qm source
