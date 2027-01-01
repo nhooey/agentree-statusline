@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "es2022",
+    "target": "es2023",
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "strict": true,
@@ -10,5 +10,5 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  "include": ["src", "tests/unit", "scripts"]
+  "include": ["src", "tests/unit", "scripts", "../../scripts/*.ts", "../../tests/*.ts"]
 }

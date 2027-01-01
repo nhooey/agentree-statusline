@@ -2,7 +2,7 @@
 
 The project is one Claude Code plugin, `agentree-statusline`, in TypeScript under `plugins/agentree-statusline/`; [its README](../plugins/agentree-statusline/README.md) says how it is loaded and how its hooks reach Claude Code.
 Node 23.6 or later runs its sources directly, with no build, for the tests and the scripts.
-The only Python is under `scripts/`: `usage-dev.py`, the dev shell's command tool, and two review scripts; nothing builds or tests the plugin with them.
+The scripts under `scripts/` are TypeScript too: `usage-dev.ts`, the dev shell's command tool, and two review scripts.
 
 ## How the code is laid out
 
@@ -20,9 +20,9 @@ plugins/agentree-statusline/
   scripts/        the generators of committed cases and of
                   docs/options.md's option table, and drawing and timing
                   scripts
-scripts/          usage-dev.py, diff-grid-fixtures.py, palette-review.py,
+scripts/          usage-dev.ts, diff-grid-fixtures.ts, palette-review.ts,
                   stress-suites.sh, check-tests.sh, link-node-modules.sh
-tests/            all.sh, test_usage_dev.py, probe-advance.sh, the committed
+tests/            all.sh, usage_dev.test.ts, probe-advance.sh, the committed
                   fixtures
 ```
 

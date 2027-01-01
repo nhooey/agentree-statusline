@@ -24,7 +24,7 @@ They take seconds, use committed fixtures only, and never read your credentials 
 
 | Suite (`tests NAME`) | Command | Checks | Result line |
 |---|---|---|---|
-| `usage-dev` | `python3 tests/test_usage_dev.py` | `scripts/usage-dev.py`'s argument parsing, the steps each command runs, and that every script they name exists | unittest `OK` (20 tests) |
+| `usage-dev` | `node --test tests/usage_dev.test.ts` | `scripts/usage-dev.ts`'s argument parsing, the steps each command runs, that every script they name exists, and the grid-diff and palette-review helpers | `ℹ fail 0` |
 | `node` | `cd plugin && node --test 'test/*.test.ts'` | the plugin against the committed cases under `tests/fixtures/`: the spec, the configuration and usage-source readers, the formatters and spans, the accounting, the calibration, the folds and their saves, the band's rows and tree, the grid, and the receipt; and each generator under `plugins/agentree-statusline/scripts/` run again in memory | `ℹ fail 0` |
 | `typecheck` | `cd plugin && npm run typecheck` | the plugin's types, with TypeScript and Node's type definitions from the lockfile | no output |
 | `typecheck-plugin` | `cd plugin && npm run typecheck:plugin` | the hooks' types against the engine's, which loading the plugin in Claude Code writes | no output |

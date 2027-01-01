@@ -37,7 +37,7 @@ export type Finding = {
 const DYNAMIC_RULES: ReadonlyMap<string, (name: string) => boolean> = new Map([
   // Claude Code's plugin hook runner imports `register` by name.
   ["hooks/register.tsx", (name) => name === "register"],
-  // spans.ts, spec.test.ts and scripts/palette-review.py look up F_* and B_*
+  // spans.ts, spec.test.ts and scripts/palette-review.ts look up F_* and B_*
   // colour constants by name off spec.ts.
   ["src/spec.ts", (name) => /^[FB]_/.test(name)],
   // plugins/agentree-statusline/tests/unit/formatting.test.ts reads SETTINGS.constants keys off

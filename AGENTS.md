@@ -3,7 +3,7 @@
 Three readouts for Claude Code that show a session's cost, its plan usage, where the time went and what each subagent is doing, all on one grid.
 They are the `agentree-statusline` plugin in `plugins/agentree-statusline/` (TypeScript), which draws the rows above the prompt and under the footer line.
 The `terminal-width` companion plugin in `plugins/terminal-width/` (TypeScript, exposed as `packages.terminal-width`) tells the model the terminal's width when it changes.
-The Python under `scripts/` is development tooling only.
+The TypeScript under `scripts/` is development tooling only.
 See `README.md`.
 
 ## Build and test

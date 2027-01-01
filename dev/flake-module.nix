@@ -44,9 +44,6 @@
             nodejs
             pkgs.babashka
             pkgs.git
-            # For the scripts under scripts/: usage-dev and the fixture and
-            # palette reviews.
-            pkgs.python3
             plansPkg
             markdownSentencePerLinePkg
           ];
@@ -57,7 +54,7 @@
             }
           ];
           devshell.startup.link-node-modules.text = builtins.readFile ../scripts/link-node-modules.sh;
-          # One tool, scripts/usage-dev.py, holds the repository's commands
+          # One tool, scripts/usage-dev.ts, holds the repository's commands
           # (`usage-dev --list`); the menu adds the two run most.
           commands = [
             # check
@@ -85,7 +82,7 @@
               category = "dev";
               name = "usage-dev";
               help = "test, generate, draw and update: usage-dev --list names each command";
-              command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" "$@"'';
+              command = ''node "$PRJ_ROOT/scripts/usage-dev.ts" "$@"'';
             }
 
             # nix
@@ -101,13 +98,13 @@
               category = "test";
               name = "tests";
               help = "run every suite, or the ones named; --repeat N to catch a flake (usage-dev test)";
-              command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" test "$@"'';
+              command = ''node "$PRJ_ROOT/scripts/usage-dev.ts" test "$@"'';
             }
             {
               category = "test";
               name = "typecheck";
               help = "type-check the plugin (usage-dev typecheck)";
-              command = ''python3 "$PRJ_ROOT/scripts/usage-dev.py" typecheck "$@"'';
+              command = ''node "$PRJ_ROOT/scripts/usage-dev.ts" typecheck "$@"'';
             }
           ];
         };
@@ -156,7 +153,6 @@
               nativeBuildInputs = [
                 nodejs
                 pkgs.git
-                pkgs.python3
               ];
               src = self;
               pluginNodeModules = "${pluginNodeModules}/node_modules";

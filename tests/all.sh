@@ -55,7 +55,7 @@ trap 'rm -rf "$work"' EXIT
 
 # name | directory under ROOT | command.  In the order the table prints.
 SUITES='
-usage-dev|.|python3 tests/test_usage_dev.py
+usage-dev|.|node --test tests/usage_dev.test.ts
 exports|.|node plugins/agentree-statusline/scripts/check-exports.ts
 node|plugins/agentree-statusline|node --test tests/unit/*.test.ts
 typecheck|plugins/agentree-statusline|npm run -s typecheck
