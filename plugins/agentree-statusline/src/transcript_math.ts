@@ -48,22 +48,6 @@ export const MODEL_PRICE: readonly (readonly [string, Prices])[] = [
   ["haiku", [1e-6, 5e-6, 0.1e-6, 2e-6]],
 ];
 
-/** Value equality over records, arrays and primitives. */
-export function recordEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a === "number" && typeof b === "number") return a === b;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((x, i) => recordEqual(x, b[i]));
-  }
-  if (isDict(a) && isDict(b)) {
-    const ka = Object.keys(a);
-    const kb = Object.keys(b);
-    return ka.length === kb.length &&
-      ka.every((k) => Object.hasOwn(b, k) && recordEqual(a[k], b[k]));
-  }
-  return false;
-}
-
 /** The status-line JSON, reduced to what is actually read. */
 export interface Payload {
   readonly current_dir: string;

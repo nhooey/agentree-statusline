@@ -4,7 +4,7 @@
 //
 //   bash plugins/agentree-statusline/scripts/plugin-test.sh
 //
-// As band.test.ts does, the tests stand for the engine: `$.agent.list()`
+// As the band integration tests do, the tests stand for the engine: `$.agent.list()`
 // is answered from a list each test sets, `$.session.messages({ agentId
 // })` from the replies it sets, each read counted, `$.env` and `$.clock` from
 // memory, and Claude Code's own row as a Box, so a drawing that is the
