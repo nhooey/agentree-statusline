@@ -188,12 +188,17 @@ test("tmux's limited mode and any doubt draw the 256 set", () => {
   for (const env of LIMITED) {
     const st = fm.settings(env);
     assert.equal(st.truecolor, false, JSON.stringify(env));
-    const codes = [...sp.join(ALL, false, false, st.truecolor)
-      .matchAll(/\x1b\[(?:[0-9;]*;)?[34]8;2;(\d+);(\d+);(\d+)m/g)];
+    const codes = sp.join(ALL, false, false, st.truecolor)
+      .split("\x1b")
+      .slice(1)
+      .flatMap((part) => {
+        const m = /^\[(?:[0-9;]*;)?[34]8;2;(\d+);(\d+);(\d+)m/.exec(part);
+        return m === null ? [] : [m];
+      });
     assert.equal(codes.length, ALL.length);
     for (const m of codes) {
       assert.ok(ROUND_TRIP.has([m[1], m[2], m[3]].join(",")),
-        JSON.stringify(env) + " " + m[0].slice(1));
+        JSON.stringify(env) + " " + m[0]);
     }
     for (const n of NAMES) {
       const hex = sp.hexOf(n, st.truecolor);
@@ -205,4 +210,18 @@ test("tmux's limited mode and any doubt draw the 256 set", () => {
     CLAUDE_CODE_TMUX_TRUECOLOR: "1" });
   assert.equal(lifted.truecolor, true);
   assert.equal(sp.hexOf("F_RED", true), "#ff5a5a");
+});
+
+test("stripAnsi drops SGR and OSC 8 hyperlinks while preserving unterminated CSI", () => {
+  assert.equal(fm.stripAnsi("\x1b[38;2;1;2;3mhello\x1b[0m"), "hello");
+  assert.equal(
+    fm.stripAnsi("\x1b]8;;https://example.com\x07click\x1b]8;;\x07"),
+    "click",
+  );
+  assert.equal(
+    fm.stripAnsi("\x1b]8;id=1;https://example.com\x1b\\\x1b[1mclick\x1b[0m\x1b]8;;\x1b\\"),
+    "click",
+  );
+  assert.equal(fm.stripAnsi("\x1b[1"), "\x1b[1");
+  assert.equal(fm.stripAnsi("\x1b]8;;unterminated"), "\x1b]8;;unterminated");
 });

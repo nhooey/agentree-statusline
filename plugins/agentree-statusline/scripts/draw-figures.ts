@@ -57,6 +57,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join as pathJoin } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { settings, stripAnsi } from "../src/formatting.ts";
 import { join, span } from "../src/spans.ts";
 import type { Span } from "../src/spans.ts";
@@ -97,40 +98,64 @@ function read(path: string): Dict {
   return full(JSON.parse(readFileSync(path, "utf8")) as Dict);
 }
 
-const argv = process.argv.slice(2);
-let file = "", cols = 160, part = "", phase: Phase = "running";
-let rate: number | null = null, home = "${HOME}", statusFile = "", plain = false;
-let rowsArg = "", agentsCase = "", progress = "";
-let background = false, sessionName = "";
-let rightEdge = RIGHT_EDGE, inset = 0;
-let hint = "-- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle)";
-const hide: string[] = [];
-for (let i = 0; i < argv.length; i++) {
-  const a = argv[i];
-  const next = (): string => i + 1 < argv.length ? argv[++i]
-    : fail("argument " + a + ": expected one argument");
-  if (a === "-h" || a === "--help") {
-    process.stdout.write(USAGE + "\n");
-    process.exit(0);
-  } else if (a === "--plain") plain = true;
-  else if (a === "--cols") cols = Number(next());
-  else if (a === "--part") part = next();
-  else if (a === "--phase") phase = next() as Phase;
-  else if (a === "--hide") hide.push(next());
-  else if (a === "--rows") rowsArg = next();
-  else if (a === "--rate") rate = Number(next());
-  else if (a === "--home") home = next();
-  else if (a === "--status") statusFile = next();
-  else if (a === "--right-edge") rightEdge = Number(next());
-  else if (a === "--inset") inset = Number(next());
-  else if (a === "--hint") hint = next();
-  else if (a === "--agents") agentsCase = next();
-  else if (a === "--progress") progress = next();
-  else if (a === "--background") background = true;
-  else if (a === "--session-name") sessionName = next();
-  else if (a.startsWith("--")) fail("unrecognized arguments: " + a);
-  else file = a;
+const parsedCli = (() => {
+  try {
+    return parseArgs({
+      args: process.argv.slice(2),
+      options: {
+        help: { type: "boolean", short: "h", default: false },
+        plain: { type: "boolean", default: false },
+        background: { type: "boolean", default: false },
+        cols: { type: "string", default: "160" },
+        part: { type: "string", default: "" },
+        phase: { type: "string", default: "running" },
+        hide: { type: "string", multiple: true, default: [] },
+        rows: { type: "string", default: "" },
+        rate: { type: "string" },
+        home: { type: "string", default: "${HOME}" },
+        status: { type: "string", default: "" },
+        "right-edge": { type: "string", default: String(RIGHT_EDGE) },
+        inset: { type: "string", default: "0" },
+        hint: {
+          type: "string",
+          default: "-- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle)",
+        },
+        agents: { type: "string", default: "" },
+        progress: { type: "string", default: "" },
+        "session-name": { type: "string", default: "" },
+      },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+})();
+
+if (parsedCli.values.help) {
+  process.stdout.write(USAGE + "\n");
+  process.exit(0);
 }
+
+const file = parsedCli.positionals.at(-1) ?? "";
+const cols = Number(parsedCli.values.cols);
+const partArg = parsedCli.values.part;
+const phase = parsedCli.values.phase as Phase;
+const rate: number | null = parsedCli.values.rate !== undefined
+  ? Number(parsedCli.values.rate)
+  : null;
+const home = parsedCli.values.home;
+const statusFile = parsedCli.values.status;
+const plain = parsedCli.values.plain;
+const rowsArg = parsedCli.values.rows;
+const agentsCase = parsedCli.values.agents;
+const progress = parsedCli.values.progress;
+const background = parsedCli.values.background;
+const sessionName = parsedCli.values["session-name"];
+const rightEdge = Number(parsedCli.values["right-edge"]);
+const inset = Number(parsedCli.values.inset);
+const hint = parsedCli.values.hint;
+const hide: readonly string[] = parsedCli.values.hide;
 if (!file) fail("the figures document is required");
 if (!Number.isInteger(cols) || cols <= 0) fail("--cols takes a width");
 if (!["running", "done"].includes(phase)) fail("--phase: invalid choice");
@@ -188,7 +213,7 @@ if (sessionName) {
     session_color: color };
 }
 const mode = fig.mode as string;
-part ||= mode === "cost" ? "receipt" : "band";
+const part = partArg || (mode === "cost" ? "receipt" : "band");
 if ((part === "receipt") !== (mode === "cost")) {
   fail("--part " + part + " needs a " +
     (part === "receipt" ? "cost" : "status") + " document");
@@ -222,37 +247,41 @@ const account = (place?: Place): Span[][] => {
 const accountIn = (place: Place): Span[][] =>
   rows.account.place === place && drawnIn(rows.account.live as Live, phase)
     ? account(place) : [];
-let lines: Span[][];
-if (part === "band") {
-  lines = band();
-} else if (part === "account") {
-  lines = account();
-} else if (part === "above") {
-  lines = [...accountIn("above"), ...band("above")];
-} else if (part === "footer") {
-  const lead = [span(" ".repeat(inset))];
-  lines = [[span(hint)], ...accountIn("footer"), ...band("footer")]
-    .map((l) => inset ? [...lead, ...l] : l);
-} else if (part === "tail") {
-  // Claude Code's line two blanks in, as footerTail reckons it; --hint
-  // holds the mode's pill whole, so none is counted apart.
-  const tail = footerTail(st, fig, hide, hint, cols, undefined, home,
-    rooted);
-  lines = [[span("  " + hint + (tail ? FOOTER_JOIN + tail : ""))]];
-} else if (part === "start") {
-  lines = [startLine(st, fig, hide)];
-} else if (part === "receipt") {
-  const status = statusFile ? read(statusFile) : null;
-  if (status && (agentsCase || progress)) {
-    status.agents = corpusAgents(agentsCase, progress);
-  }
-  const main = status
-    ? bandRows(st, status, { rate: null, phase: "done" }).main : null;
-  lines = receiptLines(st, fig, cols, hide, false, main, stamped, inset,
-    true, rows.subagents.transcript ? stampedOf(status) : null);
-} else {
+const partRenderers: Readonly<Record<string, () => Span[][]>> = {
+  band: () => band(),
+  account: () => account(),
+  above: () => [...accountIn("above"), ...band("above")],
+  footer: () => {
+    const lead = [span(" ".repeat(inset))];
+    return [[span(hint)], ...accountIn("footer"), ...band("footer")]
+      .map((l) => inset ? [...lead, ...l] : l);
+  },
+  tail: () => {
+    // Claude Code's line two blanks in, as footerTail reckons it; --hint
+    // holds the mode's pill whole, so none is counted apart.
+    const tail = footerTail(st, fig, hide, hint, cols, undefined, home,
+      rooted);
+    return [[span("  " + hint + (tail ? FOOTER_JOIN + tail : ""))]];
+  },
+  start: () => [startLine(st, fig, hide)],
+  receipt: () => {
+    const status = statusFile ? read(statusFile) : null;
+    if (status && (agentsCase || progress)) {
+      status.agents = corpusAgents(agentsCase, progress);
+    }
+    const main = status
+      ? bandRows(st, status, { rate: null, phase: "done" }).main : null;
+    return receiptLines(st, fig, cols, hide, false, main, stamped, inset,
+      true, rows.subagents.transcript ? stampedOf(status) : null);
+  },
+};
+const renderPart = Object.hasOwn(partRenderers, part)
+  ? partRenderers[part]
+  : undefined;
+if (renderPart === undefined) {
   fail("--part: invalid choice: '" + part + "'");
 }
+const lines = renderPart();
 // In the set Claude Code would draw this terminal's rows in.
 const text = lines.map((l) => stripEnd(join(l, false, false, st.truecolor)))
   .join("\n");

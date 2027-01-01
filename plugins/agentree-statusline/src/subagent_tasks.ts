@@ -249,7 +249,7 @@ export function treeTasks(agents: readonly AgentInput[], now: number,
     const filled: Dict = { ...(usage ?? NO_USAGE), inbox: a.inbox,
       ctx_window: usage !== null ? windowOf(String(usage.model)) : 0,
       branch: a.branch };
-    const meta: Dict = { ...(a.meta ?? {}) };
+    const meta: Dict = { ...a.meta };
     if (typeof meta.agentType !== "string" && a.listed?.type) {
       meta.agentType = a.listed.type;
     }

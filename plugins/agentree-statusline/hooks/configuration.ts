@@ -18,7 +18,7 @@ import { LOG_NAME } from '../src/pluginlog.ts'
 import { quote, yamlOption } from '../src/yaml.ts'
 import { SETTINGS } from './config.ts'
 import { log } from './log.ts'
-import { found, fromBase64, readBytesVia } from './engine.ts'
+import { fromBase64, readBytesVia } from './engine.ts'
 
 type $ = EngineInterface
 

@@ -10,7 +10,6 @@ import {
   BAND, BAND_ST, LIVE, STATUS, bandWant, drawnRows, lastDoc, logOf,
   mountBand, place, sessionFile, settle, start, statusOf,
 } from './band_helpers.ts'
-import { resumed } from './receipt_helpers.ts'
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`the band is bandLines over the status document (${surface})`,

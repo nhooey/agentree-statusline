@@ -58,6 +58,10 @@ export function stripSpace(s: string): string {
   return s.replace(STRIP, "");
 }
 
+/** Whether every code point in `s` is 7-bit ASCII (U+0000..U+007F). */
+export const isAscii = (s: string): boolean =>
+  Array.from(s).every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f);
+
 /** The value of a Unicode decimal digit, which `\p{Nd}` matches: every
  * Nd run is 0..9 in order, so a digit's value is how far it sits from the
  * start of its run, modulo ten. */

@@ -161,7 +161,7 @@ function referenceInbox(): InboxNow {
       const k = kept.get(transcript) ?? await loadKept($, dir);
       kept.set(transcript, k);
       const listed = new Set(files.map((f) => f.path));
-      for (const p of [...k.entries.keys()]) {
+      for (const p of Array.from(k.entries.keys())) {
         if (!listed.has(p)) k.dirty = forget(k, p) || k.dirty;
       }
       const read = new Set<string>();

@@ -6,16 +6,19 @@ import type { Dirent } from "node:fs";
 import { joinPath } from "./exact.ts";
 import { agentRunsDir, parseAgentRunSidecar } from "./agent_runs.ts";
 import type { AgentRunsEnv, AgentRunSnapshot } from "./agent_runs.ts";
-import { isPidAlive } from "./resource_gate_node.ts";
 
 const JSON_SUFFIX = ".json";
 
-const listSidecarEntries = (dir: string): readonly Dirent[] => {
+const isPidAlive = (pid: number): boolean => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
-    return readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  } catch {
-    return [];
+    process.kill(pid, 0);
+    return true;
+  } catch (err: unknown) {
+    const code = typeof err === "object" && err !== null && "code" in err
+      ? (err as { readonly code?: unknown }).code
+      : undefined;
+    return code === "EPERM";
   }
 };
 
@@ -24,6 +27,15 @@ const readSidecarText = (path: string): string | null => {
     return readFileSync(path, "utf8");
   } catch {
     return null;
+  }
+};
+
+const listSidecarEntries = (dir: string): readonly Dirent[] => {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  } catch {
+    return [];
   }
 };
 

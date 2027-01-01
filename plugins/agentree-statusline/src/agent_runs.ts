@@ -58,6 +58,15 @@ const isNonNegInt = (v: unknown): v is number =>
 const isPosInt = (v: unknown): v is number =>
   isNonNegInt(v) && v > 0;
 
+const decodeJsonOrValue = (raw: unknown): unknown => {
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+};
+
 // Values >= 1e11 are epoch milliseconds (post-1973); smaller non-negative
 // values are epoch seconds (covers dates through year 5138 AD).
 const EPOCH_MS_CUTOFF = 1e11;
@@ -121,19 +130,13 @@ const parseOptionalTimestampMs = (v: unknown): number | null | undefined => {
   return parsed === null ? undefined : parsed;
 };
 
-const decodeJsonOrValue = (raw: unknown): unknown => {
-  if (typeof raw !== "string") return raw;
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-};
-
 const sanitizeLabel = (raw: string): string =>
-  raw
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/[\x00-\x1f\x7f]/g, "")
+  Array.from(raw.replace(/[\r\n\t]+/g, " "))
+    .filter((ch) => {
+      const cp = ch.codePointAt(0) ?? 0;
+      return cp >= 0x20 && cp !== 0x7f;
+    })
+    .join("")
     .replace(/ {2,}/g, " ")
     .trim();
 

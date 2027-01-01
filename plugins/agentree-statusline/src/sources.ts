@@ -28,7 +28,8 @@ import { sha256Hex } from "./sha256.ts";
 import type { Dict } from "./py.ts";
 import { isDict, pyGet, pyTruthy } from "./py.ts";
 import {
-  daysFromCivil, daysIn, parseJson, stableJson, toFloat, utf8, valueText,
+  daysFromCivil, daysIn, isAscii, parseJson, stableJson, toFloat, utf8,
+  valueText,
 } from "./exact.ts";
 import { quote } from "./yaml.ts";
 
@@ -65,7 +66,7 @@ export function splitTimestamp(t: number): [number, number] {
 // time read as UTC, as epoch() reads it; null where the text is refused.
 function fromIsoformat(text: string): number | null {
   const head = text.slice(0, 10);
-  if (/[^\x00-\x7f]/.test(head)) return null;
+  if (!isAscii(head)) return null;
   const sepCode = text.codePointAt(10);
   const sepLen = sepCode !== undefined && sepCode > 0xffff ? 2 : 1;
   const bytes = new TextEncoder().encode(head);

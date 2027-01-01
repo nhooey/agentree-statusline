@@ -1,4 +1,2 @@
 # Reconcile project AI skills: nix run github:nhooey/agent-skills-nix#reconcile
 family: claude-code-tools
-extra:
-  - python-hygiene-functional-style

@@ -33,7 +33,7 @@ import {
   _mainRoot, _pctStr, baseLimits, costFigures, ctxWindowFor, detectGit,
   statusFigures, windowFor,
 } from "../../src/claude.ts";
-import { decodeGit, decodePayload, FIGURES_SCHEMA } from "../../src/figures.ts";
+import { decodeGit, decodePayload } from "../../src/figures.ts";
 import { general, parseJson } from "../../src/exact.ts";
 import type { Dict } from "../../src/py.ts";
 import { keyProblems, readFigures } from "./figures_doc.ts";

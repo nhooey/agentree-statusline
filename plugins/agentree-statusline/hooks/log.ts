@@ -18,7 +18,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { placesOf } from './engine.ts'
-import { LOG_KEPT, LOG_NAME, describe, logAppended, logLine }
+import { LOG_NAME, describe, logAppended, logLine }
   from '../src/pluginlog.ts'
 
 type $ = EngineInterface
