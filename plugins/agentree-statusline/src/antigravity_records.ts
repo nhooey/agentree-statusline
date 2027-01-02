@@ -4,7 +4,7 @@
 // Transcript, Turn[], Limits, BgTask[], and TreeTask[] values for figures.ts
 // and band.ts, with no file, process, clock, or environment reads.
 
-import { isDict, pyDig, pyGet, pyOr } from "./py.ts";
+import { isDict, pyDig, pyGet } from "./py.ts";
 import type { Dict } from "./py.ts";
 import { firstMax, firstMin, printableText, stripSpace } from "./exact.ts";
 import { NO_LIMITS, pct, reset } from "./claude_sources.ts";
@@ -13,7 +13,7 @@ import type { Calib, Snapshot } from "./claude_calib.ts";
 import { agentShares } from "./subagent_tasks.ts";
 import type { TreeTask } from "./subagent_tasks.ts";
 import {
-  EMPTY_TRANSCRIPT, MODEL_PRICE, W_CACHE_READ, W_CACHE_WRITE, _stampUtc,
+  EMPTY_TRANSCRIPT, MODEL_PRICE, W_CACHE_READ, _stampUtc,
   etaFinish, parseEtaSeconds, squash, threadClock, transcript, tsEpoch, turn,
   turnClock, usdForTokens,
 } from "./transcript_math.ts";
@@ -37,7 +37,7 @@ const WAITING_TOOL_NAMES: ReadonlySet<string> = new Set([
   "invoke_subagent",
 ]);
 
-const EFFORT_SUFFIX = /[-_ (\[]*(low|medium|high|xhigh|max)[\])]*$/i;
+const EFFORT_SUFFIX = /[-_ ([]*(low|medium|high|xhigh|max)[\])]*$/i;
 
 type AntigravityStatusMeta = {
   readonly payload: Payload;
@@ -1148,7 +1148,7 @@ export function foldAntigravityTranscript(
 
   return {
     transcript: transcript({
-      tok_up: Math.trunc(allFresh + W_CACHE_WRITE * 0 + W_CACHE_READ * allCr),
+      tok_up: Math.trunc(allFresh + W_CACHE_READ * allCr),
       tok_down: allOut,
       cache_pct: allIn > 0 ? Math.trunc((100 * allCr) / allIn) : -1,
       ctx_tokens: acc.lastCtx,

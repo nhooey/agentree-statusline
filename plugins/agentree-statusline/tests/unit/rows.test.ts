@@ -588,8 +588,8 @@ test("a hidden context.share leaves 🧠's size and drops its ٪", () => {
   const less = ctx(["*.context.share"]);
   // 🎤's growth and 🤖's size both lose their ٪; the columns stay put.
   for (const i of [0, 1]) {
-    assert.match(all[i], /🧠[^🧩]*٪/);
-    assert.doesNotMatch(less[i], /🧠[^🧩]*٪/);
+    assert.match(all[i], /🧠[^🧩]*٪/u);
+    assert.doesNotMatch(less[i], /🧠[^🧩]*٪/u);
     const col = (s: string) =>
       visWidth(stripAnsi(s.slice(0, s.indexOf("🧩"))), st.widths);
     assert.equal(col(less[i]), col(all[i]));

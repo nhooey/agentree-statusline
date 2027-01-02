@@ -27,7 +27,6 @@ import type { InboxEntry } from "./inbox_fold.ts";
 import type {
   AgentEta, AgentFold, AgentReading, AgentRec, Rec, Transcript, Turn,
 } from "./claude_records.ts";
-import { pyGet, pyOr } from "./py.ts";
 
 export * from "./claude_records.ts";
 

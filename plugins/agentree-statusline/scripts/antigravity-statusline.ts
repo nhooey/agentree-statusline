@@ -22,7 +22,6 @@ import {
   readAntigravityPayload,
 } from "../src/antigravity_records.ts";
 import { renderAntigravityBand } from "../src/antigravity.ts";
-import { readResourceGateSnapshot } from "../src/resource_gate_node.ts";
 import { readAgentRunSnapshots } from "../src/agent_runs_node.ts";
 
 const nodeFs: ConfigFs = {
@@ -208,7 +207,6 @@ async function main(): Promise<void> {
     : null;
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
 
-  const resourceGate = readResourceGateSnapshot(process.env);
   const agentRuns = readAgentRunSnapshots(process.env);
   const rendered = renderAntigravityBand({
     rawPayload: effectiveRawPayload,
@@ -226,7 +224,6 @@ async function main(): Promise<void> {
     },
     colsOverride: cli?.cols,
     plain: cli?.plain ?? false,
-    resourceGate,
     agentRuns,
   });
 

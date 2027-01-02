@@ -20,7 +20,7 @@ import type { PreparedClaudeReading } from '../src/claude_sources.ts'
 import { isDict, pyGet } from '../src/py.ts'
 import type { Dict } from '../src/py.ts'
 import {
-  encoder, fileSize, found, fromBase64, listDir, readBytesVia, readText,
+  encoder, fileSize, fromBase64, listDir, readBytesVia, readText,
   readTextVia, runVia, writeText,
 } from './engine.ts'
 import type { Places } from './engine.ts'

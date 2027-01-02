@@ -5,7 +5,7 @@
 // environment reads.
 
 import { E_ETA_INF, E_ETA_REPORT, E_FOLD } from "./spec.ts";
-import { isDict, pyOr, pyTruthy } from "./py.ts";
+import { pyOr, pyTruthy } from "./py.ts";
 import {
   asciiDigits, daysIn, firstMax, firstMin, printableText,
 } from "./exact.ts";

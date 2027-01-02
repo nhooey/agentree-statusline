@@ -47,10 +47,6 @@ import {
 } from '../src/claude.ts'
 import type { RateSample } from '../src/claude.ts'
 import {
-  parseResourceGateStatus, resourceGateStatusPath,
-} from '../src/resource_gate.ts'
-import type { ResourceGateStatus } from '../src/resource_gate.ts'
-import {
   agentRunsDir, parseAgentRunSidecar,
 } from '../src/agent_runs.ts'
 import type { AgentRunSidecar } from '../src/agent_runs.ts'
@@ -315,28 +311,12 @@ export async function statusDoc($: $, places: Places): Promise<Dict> {
     o.credits, now)
   const spending = await spendingVia($, payload.session_id, doc, tr, turns,
     credits, now)
-  const resourceGate = await resourceGateVia($, places)
   const agentRuns = await agentRunsVia($, places)
   return { ...doc, ...agents ? { agents } : {}, ...github ? { github } : {},
     ...drawn.length ? { credits: { drawn,
       original: o!.credits.original } } : {},
     ...spending ? { spending } : {},
-    ...resourceGate ? { resource_gate: resourceGate } : {},
     ...agentRuns.length ? { agent_runs: agentRuns } : {} }
-}
-
-/** Read-only snapshot of `resource-gate daemon`'s `status.json`, or null
- * when absent, unreadable, or malformed.  Never spawns a subprocess. */
-async function resourceGateVia($: $, places: Places):
-  Promise<ResourceGateStatus | null> {
-  const path = resourceGateStatusPath({
-    RESOURCE_GATE_STATUS_FILE: await $.env.get('RESOURCE_GATE_STATUS_FILE'),
-    XDG_STATE_HOME: await $.env.get('XDG_STATE_HOME'),
-    HOME: places.home,
-  })
-  if (path === null) return null
-  const raw = await readTextVia($, path).catch(() => null)
-  return raw === null ? null : parseResourceGateStatus(raw)
 }
 
 /** Read-only snapshots of structured progress sidecars under

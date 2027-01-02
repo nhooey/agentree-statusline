@@ -176,11 +176,38 @@ export function settings(env: Env, markSpacing = true,
 // Measurement.
 // ════════════════════════════════════════════════════════════════════════════
 
-const SGR = /\x1b\[[0-9;]*m/g;
+const SGR_BODY = /^\[[0-9;]*m/;
 
-/** Drop SGR escapes so a rendered segment can be measured as text. */
+/** Drop complete SGR and OSC 8 hyperlink escapes so a rendered segment can
+ * be measured as text.  Kept zero-dependency so Claude Code's sandboxed
+ * hooks runtime can import this module without Node built-ins; preserves
+ * unterminated sequences such as `\x1b[1` verbatim. */
 export function stripAnsi(s: string): string {
-  return s.replace(SGR, "");
+  if (!s.includes("\x1b")) return s;
+  const [head, ...parts] = s.split("\x1b");
+  const initial: { readonly out: string; readonly dropSt: boolean } = {
+    out: head,
+    dropSt: false,
+  };
+  return parts.reduce((acc, part, idx) => {
+    if (acc.dropSt) {
+      return { out: acc.out + part.slice(1), dropSt: false };
+    }
+    const sgr = SGR_BODY.exec(part);
+    if (sgr !== null) {
+      return { out: acc.out + part.slice(sgr[0].length), dropSt: false };
+    }
+    if (part.startsWith("]8;")) {
+      const bel = part.indexOf("\x07");
+      if (bel >= 0) {
+        return { out: acc.out + part.slice(bel + 1), dropSt: false };
+      }
+      if (parts[idx + 1]?.startsWith("\\")) {
+        return { out: acc.out, dropSt: true };
+      }
+    }
+    return { out: acc.out + "\x1b" + part, dropSt: false };
+  }, initial).out;
 }
 
 /** Columns a string occupies, as THIS terminal counts them: every code

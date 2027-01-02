@@ -265,7 +265,7 @@ export const sessionFile = (dir: string) => `/claude/projects/${dir}/${SESSION}.
 export function place(w: World, from: string, to: string) {
   const [a, b] = [from, to].map((p) => p.slice(0, -'.jsonl'.length) + '/')
   w.files.set(to, w.files.get(from)!)
-  for (const [p, bytes] of [...w.files]) {
+  for (const [p, bytes] of Array.from(w.files)) {
     if (p.startsWith(a)) w.files.set(b + p.slice(a.length), bytes)
   }
 }

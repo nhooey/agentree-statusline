@@ -26,7 +26,7 @@ import type { Dict } from '../../src/py.ts'
 import { TRACKER_NO_PROFILES } from '../../hooks/usage.ts'
 import {
   MAIN, STATUS, encoder, lastDoc, logOf, promptTagged, sessionFile, settle,
-  start, statusOf, text,
+  start, statusOf,
 } from './band_helpers.ts'
 
 test('a tracker store with no profiles_v3 is logged once a load, and ' +

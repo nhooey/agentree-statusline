@@ -15,9 +15,9 @@ import type { Dict } from '../../src/py.ts'
 import {
   AGENTS, BAND, BAND_ST, COLS, HIDE, INSET, LIVE, PLACES, SHELL_OUTPUT,
   STATUS, encoder, expected, lastDoc, place, sessionFile, settle, start,
-  text, treeRowsOf, withShell,
+  treeRowsOf, withShell,
 } from './band_helpers.ts'
-import { KID, LISTED, PARENT, resumed } from './receipt_helpers.ts'
+import { KID, LISTED, PARENT } from './receipt_helpers.ts'
 
 // ════════════════════════════════════════════════════════════════════════════
 // The tree's presses.

@@ -32,7 +32,6 @@ import type { TreeInput } from "../../src/band_tree.ts";
 import { stampedSplit } from "../../src/band_tree.ts";
 import { draw, labelText } from "../../src/grid.ts";
 import { SESSION_COLOUR_NONE, SESSION_COLOURS } from "../../src/cells.ts";
-import * as spec from "../../src/spec.ts";
 import type { Row } from "../../src/grid.ts";
 import { bandRows, fixedKeys, treeOf } from "../../src/band.ts";
 import type { BandOpts, Phase } from "../../src/band.ts";

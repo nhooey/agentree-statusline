@@ -89,7 +89,7 @@ test("at a right edge of 0 a row ends at the terminal's edge", () => {
   const st5 = settings({});
   assert.equal(st5.rightEdge, RIGHT_EDGE);
   const data = read(files[0]);
-  const rows = [...Object.values(data.rows)].map(rowFrom);
+  const rows = Object.values(data.rows).map(rowFrom);
   const row = rowFrom(data.rows[data.draw[0].row]);
   const keys = GRID_CELLS.map((g) => g.key);
   for (const cols of [120, 160, 196]) {

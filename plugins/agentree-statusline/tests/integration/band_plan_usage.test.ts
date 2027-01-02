@@ -9,7 +9,6 @@ import type { Flowable } from '../../src/yaml.ts'
 import { CWD, HOME, STATE, world } from './world.ts'
 import type { World } from './world.ts'
 import { statePath } from '../../src/state.ts'
-import { settings } from '../../src/formatting.ts'
 import { accountLine } from '../../src/band.ts'
 import type { Dict } from '../../src/py.ts'
 import {

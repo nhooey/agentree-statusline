@@ -16,7 +16,7 @@
 import { STAMP_FMT } from "./spec.ts";
 import { isDict, pyGet, pyTruthy } from "./py.ts";
 import {
-  parseFloatText, parseJson, scalarEq, stripSpace, utf8,
+  isAscii, parseFloatText, parseJson, scalarEq, stripSpace, utf8,
 } from "./exact.ts";
 import {
   collect, FABLE_WINDOW, hashedAccountId, splitTimestamp, WEEKLY_WINDOWS,
@@ -395,7 +395,7 @@ const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 // alphabet are skipped, padding ends the input, and a short quad is an
 // error.
 function a2bBase64(text: string): Uint8Array {
-  if (/[^\x00-\x7f]/.test(text)) throw new Error("non-ASCII base64");
+  if (!isAscii(text)) throw new Error("non-ASCII base64");
   const out: number[] = [];
   let quad = 0, left = 0, bits = 0;
   const valid = (c: string) => c === "=" || B64.includes(c);

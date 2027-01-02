@@ -14,7 +14,6 @@
 
   outputs =
     {
-      nixpkgs,
       flake-parts,
       systems,
       ...

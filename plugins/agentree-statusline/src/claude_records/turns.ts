@@ -404,14 +404,21 @@ export function diffLines(r: Rec, seen: Set<string>): [number, number] {
 }
 
 // Unicode's line boundaries, as str.splitlines takes them.
-const LINE_BREAK = /\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/g;
+const LINE_BREAK_CODES: ReadonlySet<number> = new Set([
+  0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029,
+]);
 
 /** The lines in `s`, len(s.splitlines()): a break ends a line, and a last
  * line without one is a line too. */
 function lineCount(s: string): number {
   if (!s) return 0;
-  const breaks = s.match(LINE_BREAK)?.length ?? 0;
-  const tail = s.replace(LINE_BREAK, "\n").endsWith("\n") ? 0 : 1;
+  const normalized = s.replace(/\r\n/g, "\n");
+  const breaks = Array.from(normalized).filter((ch) =>
+    LINE_BREAK_CODES.has(ch.codePointAt(0) ?? -1),
+  ).length;
+  const tail = LINE_BREAK_CODES.has(
+    normalized.charCodeAt(normalized.length - 1),
+  ) ? 0 : 1;
   return breaks + tail;
 }
 
